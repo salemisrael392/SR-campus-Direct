@@ -1,12 +1,19 @@
 
 import time
 
+import jwt
+
 from app.security import (
     create_access_token,
     decode_access_token,
     hash_password,
     verify_password,
 )
+
+
+TEST_SECRET = "test-secret-key-for-unit-tests-2026"
+WRONG_SECRET = "different-test-secret-key-for-unit-tests-2026"
+CORRECT_SECRET = "correct-test-secret-key-for-unit-tests-2026"
 
 
 def test_password_is_hashed_and_can_be_verified() -> None:
@@ -21,12 +28,12 @@ def test_password_is_hashed_and_can_be_verified() -> None:
 def test_access_token_contains_user_id() -> None:
     token = create_access_token(
         subject="test-user-123",
-        secret_key="test-secret-key-for-unit-tests",
+        secret_key=TEST_SECRET,
     )
 
     claims = decode_access_token(
         token,
-        secret_key="test-secret-key-for-unit-tests",
+        secret_key=TEST_SECRET,
     )
 
     assert claims is not None
@@ -36,12 +43,12 @@ def test_access_token_contains_user_id() -> None:
 def test_access_token_rejects_wrong_secret() -> None:
     token = create_access_token(
         subject="test-user-123",
-        secret_key="correct-test-secret",
+        secret_key=CORRECT_SECRET,
     )
 
     claims = decode_access_token(
         token,
-        secret_key="different-test-secret",
+        secret_key=WRONG_SECRET,
     )
 
     assert claims is None
@@ -50,28 +57,26 @@ def test_access_token_rejects_wrong_secret() -> None:
 def test_access_token_expires() -> None:
     token = create_access_token(
         subject="test-user-123",
-        secret_key="test-secret-key-for-unit-tests",
+        secret_key=TEST_SECRET,
         expires_minutes=1,
     )
 
-    # Decode after expiry by waiting is unnecessary: verify an expired
-    # token by creating one with an expiration in the past.
-    import jwt
-
     expired_token = jwt.encode(
-        {"sub": "test-user-123", "iat": int(time.time()) - 120,
-         "exp": int(time.time()) - 60},
-        "test-secret-key-for-unit-tests",
+        {
+            "sub": "test-user-123",
+            "iat": int(time.time()) - 120,
+            "exp": int(time.time()) - 60,
+        },
+        TEST_SECRET,
         algorithm="HS256",
     )
 
     assert decode_access_token(
         expired_token,
-        secret_key="test-secret-key-for-unit-tests",
+        secret_key=TEST_SECRET,
     ) is None
 
-    # The freshly created token should still be valid.
     assert decode_access_token(
         token,
-        secret_key="test-secret-key-for-unit-tests",
+        secret_key=TEST_SECRET,
     ) is not None

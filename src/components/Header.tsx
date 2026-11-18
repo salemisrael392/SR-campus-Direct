@@ -18,14 +18,21 @@ interface HeaderProps {
   onQuickSearch?: () => void;
 }
 
+interface NavItem {
+  tab: TabType;
+  label: string;
+  icon: string;
+  desc: string;
+}
+
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onTabChange,
   onOpenNotifications,
   onOpenProfile,
   user,
-  unreadCount = 2,
-  onQuickSearch
+  unreadCount = 0,
+  onQuickSearch,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -71,40 +78,56 @@ export const Header: React.FC<HeaderProps> = ({
   const displayName = getDisplayName();
   const avatarInitials = getAvatarInitials();
 
-  const navItems: {
-    tab: TabType;
-    label: string;
-    icon: string;
-    desc: string;
-  }[] = [
+  // Standard campus navigation.
+  const navItems: NavItem[] = [
     {
       tab: 'explore',
       label: 'Campus Map',
       icon: 'map',
-      desc: 'Interactive 2D & satellite campus navigation'
+      desc: 'Interactive 2D & satellite campus navigation',
     },
     {
       tab: 'wayfinder',
       label: 'Directions',
       icon: 'directions',
-      desc: 'Turn-by-turn routing & 3D indoor pathway'
+      desc: 'Turn-by-turn routing & 3D indoor pathway',
     },
     {
       tab: 'timetable',
       label: 'Timetable',
       icon: 'calendar_today',
-      desc: 'Class schedule & room route sync'
+      desc: 'Class schedule & room route sync',
     },
     {
       tab: 'directory',
       label: 'Directory',
       icon: 'contact_phone',
-      desc: 'Faculty offices, labs & student services'
-    }
+      desc: 'Faculty offices, labs & student services',
+    },
   ];
 
+  // Surveyors and admins can access Survey Studio.
+  if (user?.role === 'surveyor' || user?.role === 'admin') {
+    navItems.push({
+      tab: 'survey',
+      label: 'Survey Studio',
+      icon: 'fact_check',
+      desc: 'Submit and track campus information updates',
+    });
+  }
+
+  // Only admins can see Administration.
+  if (user?.role === 'admin') {
+    navItems.push({
+      tab: 'admin',
+      label: 'Administration',
+      icon: 'admin_panel_settings',
+      desc: 'Manage surveyors and review campus submissions',
+    });
+  }
+
   const currentNavItem =
-    navItems.find(item => item.tab === activeTab) || navItems[0];
+    navItems.find((item) => item.tab === activeTab) || navItems[0];
 
   // Close dropdown on click outside or Escape key.
   useEffect(() => {
@@ -118,6 +141,22 @@ export const Header: React.FC<HeaderProps> = ({
       if (e.key === 'Escape' && isMenuOpen) {
         setIsMenuOpen(false);
       }
+
+      const target = e.target;
+      const isEditingText =
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.matches('input, textarea, select'));
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === 'k' &&
+        onQuickSearch &&
+        !isEditingText
+      ) {
+        e.preventDefault();
+        setIsMenuOpen(false);
+        onQuickSearch();
+      }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
@@ -127,7 +166,7 @@ export const Header: React.FC<HeaderProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isMenuOpen]);
+  }, [isMenuOpen, onQuickSearch]);
 
   const handleSelectNav = (tab: TabType) => {
     onTabChange(tab);
@@ -185,7 +224,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* Menu Dropdown Panel */}
               {isMenuOpen && (
-                <div className="absolute left-0 mt-2 w-72 sm:w-80 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div className="fixed inset-x-2 top-16 z-50 max-h-[calc(100dvh-5rem)] w-auto overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white shadow-xl animate-in fade-in zoom-in-95 duration-150 sm:absolute sm:left-0 sm:right-auto sm:top-auto sm:mt-2 sm:max-h-[calc(100dvh-5rem)] sm:w-80">
 
                   {/* Campus Subpages */}
                   <div className="p-2 border-b border-slate-100 bg-slate-50/50">
@@ -195,8 +234,11 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
 
                   <div className="p-2 space-y-1">
-                    {navItems.map(item => {
+                    {navItems.map((item) => {
                       const isActive = activeTab === item.tab;
+
+                      const isStaffItem =
+                        item.tab === 'survey' || item.tab === 'admin';
 
                       return (
                         <button
@@ -212,7 +254,9 @@ export const Header: React.FC<HeaderProps> = ({
                             className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
                               isActive
                                 ? 'bg-secondary text-white'
-                                : 'bg-slate-100 text-slate-600'
+                                : isStaffItem
+                                  ? 'bg-indigo-50 text-indigo-600'
+                                  : 'bg-slate-100 text-slate-600'
                             }`}
                           >
                             <span className="material-symbols-outlined text-[18px]">

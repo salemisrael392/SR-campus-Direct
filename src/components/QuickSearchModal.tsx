@@ -1,16 +1,25 @@
-import React, { useState, useEffect } from 'react';
-import { REAL_CAMPUS_DESTINATIONS } from '../data/campusData';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { CampusMapData } from '../hooks/useCampusMap';
+
+interface CampusQuickSearchItem {
+  id: string;
+  name: string;
+  description: string;
+  roomCode?: string;
+}
 
 interface QuickSearchModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSelectDestination: (destName: string, roomCode?: string) => void;
+  mapData?: CampusMapData | null;
 }
 
 export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   isOpen,
   onClose,
-  onSelectDestination
+  onSelectDestination,
+  mapData = null,
 }) => {
   const [query, setQuery] = useState('');
 
@@ -18,7 +27,6 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
-        // toggle or open
       }
       if (e.key === 'Escape' && isOpen) {
         onClose();
@@ -28,14 +36,46 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  const matches = useMemo<CampusQuickSearchItem[]>(() => {
+    const items: CampusQuickSearchItem[] = [];
+    const seen = new Set<string>();
 
-  const matches = REAL_CAMPUS_DESTINATIONS.filter(
-    d =>
-      d.name.toLowerCase().includes(query.toLowerCase()) ||
-      d.description.toLowerCase().includes(query.toLowerCase()) ||
-      (d.roomCode && d.roomCode.toLowerCase().includes(query.toLowerCase()))
-  );
+    for (const building of mapData?.buildings ?? []) {
+      const item = {
+        id: `building-${building.id}`,
+        name: building.name,
+        description: building.description || 'Approved campus building record',
+        roomCode: building.code || undefined,
+      };
+      if (!seen.has(item.name)) {
+        items.push(item);
+        seen.add(item.name);
+      }
+    }
+
+    for (const place of mapData?.places ?? []) {
+      const item = {
+        id: `place-${place.id}`,
+        name: place.name,
+        description: place.description || 'Approved campus place record',
+        roomCode: place.name,
+      };
+      if (!seen.has(item.name)) {
+        items.push(item);
+        seen.add(item.name);
+      }
+    }
+
+    const search = query.trim().toLowerCase();
+    if (!search) return items;
+
+    return items.filter((item) => {
+      const term = `${item.name} ${item.description} ${item.roomCode || ''}`.toLowerCase();
+      return term.includes(search);
+    });
+  }, [mapData, query]);
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 sm:pt-24 bg-black/50 backdrop-blur-xs p-4">
@@ -45,9 +85,9 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           <input
             autoFocus
             type="text"
-            placeholder="Search SR University buildings, labs, room codes (e.g. Room 204, SRiX, Gate 1)..."
+            placeholder="Search approved campus buildings, places, and room names..."
             value={query}
-            onChange={e => setQuery(e.target.value)}
+            onChange={(e) => setQuery(e.target.value)}
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
@@ -62,7 +102,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
         </div>
 
         <div className="max-h-80 overflow-y-auto p-2 space-y-1">
-          {matches.map(dest => (
+          {matches.map((dest) => (
             <button
               key={dest.id}
               onClick={() => {
@@ -94,7 +134,9 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
 
           {matches.length === 0 && (
             <div className="py-8 text-center text-xs text-slate-500">
-              No campus destinations found for "{query}"
+              {mapData && mapData.places.length + mapData.buildings.length > 0
+                ? `No approved campus records match “${query}”.`
+                : 'No approved campus records are available yet.'}
             </div>
           )}
         </div>

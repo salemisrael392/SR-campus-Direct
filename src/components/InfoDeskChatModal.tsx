@@ -3,7 +3,6 @@ import React, { useState } from 'react';
 interface InfoDeskChatModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onNavigateToDest?: (destName: string, roomCode?: string) => void;
 }
 
 interface ChatMessage {
@@ -11,24 +10,18 @@ interface ChatMessage {
   sender: 'ambassador' | 'student';
   text: string;
   time: string;
-  action?: {
-    label: string;
-    dest: string;
-    room: string;
-  };
 }
 
 export const InfoDeskChatModal: React.FC<InfoDeskChatModalProps> = ({
   isOpen,
   onClose,
-  onNavigateToDest
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'm1',
       sender: 'ambassador',
-      text: 'Hello Sara! Welcome to SR University Campus Navigator. How can we help you reach your class or laboratory today?',
-      time: '9:38 AM'
+      text: 'This Info Desk is a prototype and does not provide verified campus directions or live service updates. Check approved campus records or official university channels for current information.',
+      time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     }
   ]);
   const [inputVal, setInputVal] = useState('');
@@ -36,9 +29,9 @@ export const InfoDeskChatModal: React.FC<InfoDeskChatModalProps> = ({
   if (!isOpen) return null;
 
   const quickPrompts = [
-    'How do I find Room 204 in SREC CSE Block?',
-    'Where is the step-free elevator to Level 2?',
-    'When does the Campus Shuttle arrive at Gate 1?'
+    'How do I find an approved campus location?',
+    'Is there a verified step-free route?',
+    'Where can I check current shuttle information?'
   ];
 
   const handleSend = (textToSend?: string) => {
@@ -49,46 +42,20 @@ export const InfoDeskChatModal: React.FC<InfoDeskChatModalProps> = ({
       id: Date.now().toString(),
       sender: 'student',
       text: text.trim(),
-      time: '9:40 AM'
+      time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     };
 
     setMessages(prev => [...prev, userMsg]);
     if (!textToSend) setInputVal('');
 
     setTimeout(() => {
-      let reply = 'Our Student Ambassadors in blue vests are stationed at SREC Main Quad if you need personal assistance!';
-      let action: ChatMessage['action'] = undefined;
-
-      const lower = text.toLowerCase();
-      if (lower.includes('204') || lower.includes('cse') || lower.includes('cs') || lower.includes('computer')) {
-        reply =
-          'Room 204 is on the 2nd Floor of SREC Computer Science Block. Take Staircase B or the CSE lobby elevator, then turn left along the corridor.';
-        action = {
-          label: 'Direct to SREC CSE 204',
-          dest: 'SREC Computer Science Block • Room 204 (Level 2)',
-          room: 'Room 204'
-        };
-      } else if (lower.includes('elevator') || lower.includes('step-free')) {
-        reply =
-          'The primary step-free elevator is located in the Central Concourse of SREC Academic Block and connects Ground, L1, L2, and L3.';
-      } else if (lower.includes('shuttle') || lower.includes('gate 1')) {
-        reply =
-          'The Campus Shuttle departs Main Entrance (Gate 1) every 8 minutes. Next arrival is in 3 minutes.';
-        action = {
-          label: 'Route to Gate 1 Shuttle Stop',
-          dest: 'Main Campus Entrance (Gate 1)',
-          room: 'GATE-01'
-        };
-      }
-
       setMessages(prev => [
         ...prev,
         {
           id: (Date.now() + 1).toString(),
           sender: 'ambassador',
-          text: reply,
-          time: '9:40 AM',
-          action
+          text: 'I can’t verify campus locations, accessibility details, or live transport information from this prototype. Please check approved campus records in Explore or use official university channels.',
+          time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
         }
       ]);
     }, 600);
@@ -111,7 +78,7 @@ export const InfoDeskChatModal: React.FC<InfoDeskChatModalProps> = ({
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               </div>
               <p className="font-label-sm text-label-sm text-on-surface-variant">
-                Live Support • SREC Main Quad Ambassadors
+                Prototype · no verified real-time campus data
               </p>
             </div>
           </div>
@@ -138,18 +105,6 @@ export const InfoDeskChatModal: React.FC<InfoDeskChatModalProps> = ({
                 }`}
               >
                 <p>{m.text}</p>
-                {m.action && onNavigateToDest && (
-                  <button
-                    onClick={() => {
-                      onClose();
-                      onNavigateToDest(m.action!.dest, m.action!.room);
-                    }}
-                    className="mt-2.5 px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md flex items-center gap-1.5 shadow-sm active:scale-95 transition-all font-semibold"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">turn_sharp_right</span>
-                    {m.action.label}
-                  </button>
-                )}
               </div>
               <span className="font-code-sm text-[10px] text-on-surface-variant/70 mt-1 px-1">
                 {m.time}
@@ -178,7 +133,7 @@ export const InfoDeskChatModal: React.FC<InfoDeskChatModalProps> = ({
             value={inputVal}
             onChange={e => setInputVal(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleSend()}
-            placeholder="Ask campus ambassador a question..."
+            placeholder="Ask about campus information..."
             className="flex-1 h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md outline-none placeholder:text-outline focus:bg-surface-container-lowest border border-transparent focus:border-secondary transition-all"
           />
           <button

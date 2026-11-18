@@ -1,6 +1,6 @@
 
 from uuid import uuid4
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -31,6 +31,8 @@ from app.security import (
 router = APIRouter(prefix="/auth", tags=["authentication"])
 bearer_scheme = HTTPBearer(auto_error=False)
 
+UserRole = Literal["student", "surveyor", "admin"]
+
 
 def _issue_auth_response(
     user_id: str,
@@ -38,6 +40,7 @@ def _issue_auth_response(
     name: str | None,
     email_verified: bool,
     profile_picture_url: str | None = None,
+    role: UserRole = "student",
 ) -> AuthResponse:
     settings = get_settings()
 
@@ -50,6 +53,7 @@ def _issue_auth_response(
             name=name,
             email_verified=email_verified,
             profile_picture_url=profile_picture_url,
+            role=role,
         ),
     )
 
@@ -155,6 +159,7 @@ def register(payload: RegisterRequest) -> AuthResponse:
         email=email,
         name=name,
         email_verified=False,
+        role="student",
     )
 
 
@@ -174,6 +179,7 @@ def login(payload: LoginRequest) -> AuthResponse:
                         users.name,
                         users.profile_picture_url,
                         users.email_verified_at,
+                        users.role,
                         user_credentials.password_hash
                     FROM users
                     JOIN user_credentials
@@ -218,6 +224,7 @@ def login(payload: LoginRequest) -> AuthResponse:
         name=row["name"],
         email_verified=email_verified,
         profile_picture_url=row["profile_picture_url"],
+        role=row["role"],
     )
 
 
@@ -256,7 +263,8 @@ def get_current_user(
                         email,
                         name,
                         email_verified_at,
-                        profile_picture_url
+                        profile_picture_url,
+                        role
                     FROM users
                     WHERE id = :user_id
                     LIMIT 1
@@ -280,4 +288,5 @@ def get_current_user(
         name=row["name"],
         email_verified=row["email_verified_at"] is not None,
         profile_picture_url=row["profile_picture_url"],
+        role=row["role"],
     )

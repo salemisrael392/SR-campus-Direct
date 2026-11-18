@@ -1,373 +1,535 @@
-import React, { useState, useMemo, useCallback } from 'react';
-import { RouteMode, FloorLevel, NavigationStep } from '../types';
-import { UNIVERSITY_INFO } from '../data/campusData';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { RouteMode } from '../types';
 import {
-  computeCampusWalkingRoute,
-  CampusPOI,
-  CAMPUS_POIS
-} from '../data/campusRouting';
-import { CampusLocationInput } from './CampusLocationInput';
-import { GoogleMapView } from './GoogleMapView';
-import { Wayfinder3DView } from './Wayfinder3DView';
+  CAMPUS_PROTOTYPE_LOCATIONS,
+  findPrototypeLocation,
+  type PrototypeCoordinate,
+  type PrototypeFloor,
+  type PrototypeLocation,
+} from '../data/campusPrototype';
+import type { CampusMapData } from '../hooks/useCampusMap';
+import type { ClassDestinationHandoff } from '../data/resolveClassDestination';
+import { CampusPrototypeMap } from './CampusPrototypeMap';
 import { Floorplan2DView } from './Floorplan2DView';
+import { Wayfinder3DView } from './Wayfinder3DView';
 
 interface WayfinderViewProps {
   origin?: string;
   destination?: string;
+  mapData?: CampusMapData | null;
+  selectedCampusId?: string | null;
+  classDestinationHandoff?: ClassDestinationHandoff | null;
+  onConsumeClassDestination?: (requestId: string) => void;
+  initialStartId?: string;
+  onStartingPointChange?: (startId: string) => void;
   onShowToast: (msg: string) => void;
   onStartVoiceNav: () => void;
   onOpenChatSupport: () => void;
   onCallSecurity: () => void;
 }
 
+type StartPoint = PrototypeLocation | 'current-location';
+type ViewMode = 'map' | '3d' | '2d';
+
+const displayName = (point: StartPoint | undefined) =>
+  point === 'current-location' ? 'Your current location' : point?.name ?? '';
+
 export const WayfinderView: React.FC<WayfinderViewProps> = ({
-  origin = 'Main Campus Entrance (Gate 1)',
-  destination = 'SREC Computer Science & AI Block',
+  origin = '',
+  destination = '',
+  classDestinationHandoff = null,
+  onConsumeClassDestination,
+  initialStartId,
+  onStartingPointChange,
   onShowToast,
-  onStartVoiceNav,
   onOpenChatSupport,
-  onCallSecurity
+  onCallSecurity,
 }) => {
-  const [startPos, setStartPos] = useState(origin);
-  const [destPos, setDestPos] = useState(destination);
+  const [startId, setStartId] = useState(
+    () =>
+      CAMPUS_PROTOTYPE_LOCATIONS.some((location) => location.id === initialStartId)
+        ? initialStartId ?? 'prototype-main-entrance'
+        : findPrototypeLocation(origin)?.id ?? 'prototype-main-entrance',
+  );
+  const [destinationId, setDestinationId] = useState(
+    () => findPrototypeLocation(destination)?.id ?? 'prototype-block-1',
+  );
+  const [unmatchedDestination, setUnmatchedDestination] = useState('');
   const [routeMode, setRouteMode] = useState<RouteMode>('fast');
-  const [viewMode, setViewMode] = useState<'map' | '3d' | '2d'>('map');
-  const [selectedLevel, setSelectedLevel] = useState<FloorLevel>('L2');
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
-  const [isLocating, setIsLocating] = useState(false);
+  const [avoidStairs, setAvoidStairs] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('map');
+  const [selectedLevel, setSelectedLevel] = useState<PrototypeFloor>('L1');
+  const [userLocation, setUserLocation] = useState<PrototypeCoordinate | null>(null);
+  const [classNavigation, setClassNavigation] =
+    useState<ClassDestinationHandoff | null>(null);
 
-  // Compute live campus walking route
-  const routeResult = useMemo(() => {
-    return computeCampusWalkingRoute(startPos, destPos, routeMode === 'accessible');
-  }, [startPos, destPos, routeMode]);
-
-  const handleSwap = () => {
-    const temp = startPos;
-    setStartPos(destPos);
-    setDestPos(temp);
-    onShowToast('Inverted start point and destination');
-  };
-
-  const handleShare = () => {
-    if (navigator.share) {
-      navigator.share({
-        title: 'SR University Campus Route',
-        text: `Route from ${startPos} to ${destPos} (${routeResult.estimatedMinutes} min walk, ${routeResult.totalDistanceMeters}m)`
-      }).catch(() => {});
-    } else {
-      navigator.clipboard?.writeText(window.location.href);
-      onShowToast('Route link copied to clipboard!');
-    }
-  };
-
-  // Real GPS Geolocation for Origin
-  const handleUseCurrentLocation = () => {
-    if (!navigator.geolocation) {
-      onShowToast('Geolocation is not supported by your browser');
+  useEffect(() => {
+    if (!destination.trim()) {
+      setUnmatchedDestination('');
       return;
     }
 
-    setIsLocating(true);
-    onShowToast('Detecting your live campus location...');
+    const match = findPrototypeLocation(destination);
+    if (match) {
+      setDestinationId(match.id);
+      setUnmatchedDestination('');
+    } else {
+      setDestinationId('');
+      setUnmatchedDestination(destination);
+    }
+  }, [destination]);
+
+  useEffect(() => {
+    if (!classDestinationHandoff) return;
+
+    setDestinationId(classDestinationHandoff.destinationId);
+    setUnmatchedDestination('');
+    setClassNavigation(classDestinationHandoff);
+    onConsumeClassDestination?.(classDestinationHandoff.requestId);
+  }, [classDestinationHandoff?.requestId, onConsumeClassDestination]);
+
+  const locationsById = useMemo(
+    () => new Map(CAMPUS_PROTOTYPE_LOCATIONS.map((location) => [location.id, location])),
+    [],
+  );
+  const currentLocation: PrototypeLocation | undefined = userLocation
+    ? {
+        id: 'current-location',
+        name: 'Your current location',
+        category: 'facility',
+        description: 'Live GPS location from this device.',
+        aliases: [],
+        mapPosition: userLocation,
+        informationStatus: 'prototype example',
+      }
+    : undefined;
+
+  const startLocation = startId === 'current-location'
+    ? 'current-location'
+    : locationsById.get(startId);
+  const endLocation = destinationId === 'current-location'
+    ? currentLocation
+    : locationsById.get(destinationId);
+  const startCoordinates =
+    startLocation === 'current-location'
+      ? userLocation
+      : startLocation?.mapPosition ?? null;
+  const endCoordinates = endLocation?.mapPosition ?? null;
+  const indoorDestination = endLocation?.category === 'room';
+  const lineCoordinates = !indoorDestination && startCoordinates && endCoordinates
+    ? [startCoordinates, endCoordinates]
+    : null;
+
+  useEffect(() => {
+    if (endLocation?.floor) {
+      setSelectedLevel(endLocation.floor);
+      setViewMode('2d');
+    }
+  }, [endLocation]);
+
+  const routeNotice = unmatchedDestination
+    ? `“${unmatchedDestination}” is not in the prototype location list. Search and select an available example instead.`
+    : !endLocation
+      ? 'Choose a destination to preview an illustrative route.'
+      : startId === destinationId
+        ? 'Choose different starting and destination points.'
+        : indoorDestination
+          ? 'Indoor room examples are shown only in the illustrative floor demo. No verified building entrance or indoor path is available.'
+          : !lineCoordinates
+            ? 'A prototype map position is not available for one of these selections.'
+            : 'Illustrative straight-line connection only. No pedestrian route, distance, travel time, or accessibility is verified.';
+
+  const routeAvailable = Boolean(
+    endLocation && startLocation && startId !== destinationId && (lineCoordinates || indoorDestination),
+  );
+  const routeDestinationName = classNavigation
+    ? classNavigation.roomName
+      ? `${classNavigation.buildingName} — ${classNavigation.roomName}`
+      : classNavigation.buildingName
+    : displayName(endLocation);
+
+  const handleUseCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      onShowToast('Geolocation is not supported by your browser.');
+      return;
+    }
 
     navigator.geolocation.getCurrentPosition(
-      pos => {
-        setIsLocating(false);
-        const { latitude, longitude } = pos.coords;
-        const isNearCampus =
-          latitude >= 18.02 && latitude <= 18.06 &&
-          longitude >= 79.55 && longitude <= 79.60;
-
-        let detected = { lat: latitude, lng: longitude };
-        if (!isNearCampus) {
-          detected = { lat: 18.04092, lng: 79.57765 };
-          setStartPos('Main Campus Entrance (Gate 1)');
-          onShowToast('GPS active • Pinpointed at Campus Entrance (Gate 1)');
-        } else {
-          setStartPos('Your Live Campus Position');
-          onShowToast('Using your real-time campus coordinates!');
-        }
-
-        setUserLocation(detected);
+      ({ coords }) => {
+        setUserLocation({
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracy: 'approximate prototype position',
+        });
+        setStartId('current-location');
+        onShowToast('Using your current GPS position as the prototype route origin.');
       },
-      err => {
-        setIsLocating(false);
-        setStartPos('Main Campus Entrance (Gate 1)');
-        setUserLocation({ lat: 18.04092, lng: 79.57765 });
-        onShowToast('Defaulted to Campus Entrance (Gate 1)');
+      (error) => {
+        const message =
+          error.code === error.PERMISSION_DENIED
+            ? 'Location permission was denied.'
+            : error.code === error.TIMEOUT
+              ? 'Location request timed out. Please try again.'
+              : 'Unable to determine your current location.';
+        onShowToast(message);
       },
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
     );
   };
 
-  const getStepIcon = (type: NavigationStep['type']) => {
-    switch (type) {
-      case 'turn_right':
-        return 'turn_right';
-      case 'turn_left':
-        return 'turn_left';
-      case 'stairs':
-        return 'stairs';
-      case 'elevator':
-        return 'elevator';
-      case 'arrival':
-        return 'check_circle';
-      case 'straight':
-      default:
-        return 'straight';
+  const handleSwap = () => {
+    if (!endLocation) return;
+    const previousStart = startId;
+    setStartId(destinationId);
+    if (destinationId !== 'current-location') {
+      onStartingPointChange?.(destinationId);
+    }
+    setDestinationId(previousStart);
+    setUnmatchedDestination('');
+    setClassNavigation(null);
+  };
+
+  const handleShare = () => {
+    const shareText = endLocation
+      ? `Illustrative SR University prototype route: ${displayName(startLocation)} to ${endLocation.name}. This is not a verified pedestrian route.`
+      : 'SR University campus navigation prototype';
+
+    if (navigator.share) {
+      navigator.share({ title: 'SR University Route Prototype', text: shareText })
+        .catch(() => undefined);
+      return;
+    }
+
+    navigator.clipboard?.writeText(shareText).catch(() => undefined);
+    onShowToast('Prototype route summary prepared for sharing.');
+  };
+
+  const handleSelectMapLocation = (location: PrototypeLocation) => {
+    setDestinationId(location.id);
+    setUnmatchedDestination('');
+    setClassNavigation(null);
+  };
+
+  const handleSelectRoom = (roomId: string) => {
+    const room = locationsById.get(roomId);
+    if (room) {
+      setDestinationId(room.id);
+      setUnmatchedDestination('');
+      setClassNavigation(null);
     }
   };
 
-  const handleMapSelectDestination = useCallback((name: string) => {
-    setDestPos(name);
-    onShowToast(`Routing to ${name}...`);
-  }, [onShowToast]);
+  const googleMapsDestination =
+    'SR University, Ananthasagar, Hasanparthy, Warangal Urban, Telangana 506371, India';
+  const googleMapsUrl =
+    'https://www.google.com/maps/dir/?api=1&destination=' +
+    encodeURIComponent(googleMapsDestination);
 
   return (
-    <div className="flex flex-col w-full space-y-4">
-      {/* Route Direction Input Header Card */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          {/* Origin & Destination Editable Inputs */}
-          <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            {/* Origin Input with Autocomplete & Geolocation */}
-            <CampusLocationInput
-              label="Starting point"
-              value={startPos}
-              isOrigin={true}
-              onChangeValue={setStartPos}
-              onSelectPOI={poi => setStartPos(poi.name)}
-              onUseCurrentLocation={handleUseCurrentLocation}
-              isLocating={isLocating}
-              placeholder="Type start point (e.g. Gate 1, Hostels)..."
-            />
-
-            {/* Swap Button */}
-            <button
-              onClick={handleSwap}
-              aria-label="Reverse route"
-              className="w-8 h-8 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center shrink-0 self-center transition-transform active:scale-90"
-              title="Reverse starting point and destination"
-            >
-              <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
-            </button>
-
-            {/* Destination Input with Autocomplete */}
-            <CampusLocationInput
-              label="Destination"
-              value={destPos}
-              isOrigin={false}
-              onChangeValue={setDestPos}
-              onSelectPOI={poi => setDestPos(poi.name)}
-              placeholder="Type destination (e.g. Room 204, CSE, SRiX)..."
-            />
-          </div>
-
-          {/* Quick Route Actions */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={onStartVoiceNav}
-              className="flex items-center gap-1.5 px-4 py-2 bg-secondary hover:bg-blue-600 text-white rounded-lg text-xs font-bold transition-all shadow-xs active:scale-98"
-            >
-              <span className="material-symbols-outlined text-[17px]">record_voice_over</span>
-              <span>Voice Guidance</span>
-            </button>
-
-            <button
-              onClick={handleShare}
-              className="w-9 h-9 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center"
-              title="Share route link"
-            >
-              <span className="material-symbols-outlined text-[18px]">share</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Dynamic Route Stats & Preference Row */}
-        <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3">
-            <span className="font-bold text-slate-900 flex items-center gap-1">
-              <span className="material-symbols-outlined text-[16px] text-secondary">directions_walk</span>
-              <span>{routeResult.estimatedMinutes} min ({routeResult.totalDistanceMeters} m)</span>
-            </span>
-            <span className="text-slate-300">&bull;</span>
-            <span className="text-slate-600">
-              From {routeResult.originPOI.shortName} to {routeResult.destinationPOI.shortName}
-            </span>
-          </div>
-
-          {/* Route Options (Fastest vs Step-Free) */}
-          <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg">
-            <button
-              onClick={() => {
-                setRouteMode('fast');
-                onShowToast('Calculated fastest campus route');
-              }}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                routeMode === 'fast'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Fastest Route
-            </button>
-            <button
-              onClick={() => {
-                setRouteMode('accessible');
-                onShowToast('Accessibility mode: Step-free route with elevator selected');
-              }}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1 ${
-                routeMode === 'accessible'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[14px]">accessible</span>
-              <span>Step-Free</span>
-            </button>
-          </div>
-        </div>
+    <div className="flex w-full flex-col space-y-4">
+      <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
+        <strong>Prototype Wayfinder.</strong> The route line is illustrative only and does not represent a verified campus path. For outdoor directions, use Google Maps for the university address; block-level markers are not verified.
       </div>
 
-      {/* Main Split Layout: Turn Steps (Left) + Route Visualization Canvas (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Column: Turn-by-Turn Directions List (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-              Turn-by-Turn Guidance ({routeResult.steps.length})
-            </h3>
-            <span className="text-[11px] font-semibold text-secondary flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Campus RTLS Live</span>
-            </span>
-          </div>
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="grid grid-cols-1 items-end gap-3 lg:grid-cols-[1fr_auto_1fr_auto]">
+          <label className="block text-xs font-semibold text-slate-600">
+            Starting point
+            <select
+              value={startId}
+              onChange={(event) => {
+                setStartId(event.target.value);
+                if (event.target.value !== 'current-location') {
+                  onStartingPointChange?.(event.target.value);
+                }
+                if (event.target.value !== 'current-location') {
+                  setUserLocation(null);
+                }
+              }}
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+            >
+              <option value="prototype-campus">SR University main campus · approximate</option>
+              {currentLocation && (
+                <option value="current-location">Your current GPS location</option>
+              )}
+              {CAMPUS_PROTOTYPE_LOCATIONS
+                .filter((location) => location.id !== 'prototype-campus')
+                .map((location) => (
+                <option key={location.id} value={location.id}>
+                  {location.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
-          <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
-            {routeResult.steps.map((step, idx) => (
-              <div
-                key={step.id}
-                className="flex items-start gap-3 p-2 rounded-lg hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100"
-              >
-                {/* Step Icon */}
-                <div className="w-7 h-7 rounded-full bg-blue-50 text-secondary flex items-center justify-center shrink-0 mt-0.5">
-                  <span className="material-symbols-outlined text-[16px]">
-                    {getStepIcon(step.type)}
-                  </span>
-                </div>
+          <button
+            type="button"
+            onClick={handleSwap}
+            aria-label="Reverse route"
+            className="h-9 w-9 justify-self-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50"
+            title="Swap start and destination"
+          >
+            <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
+          </button>
 
-                {/* Instruction */}
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold text-slate-900 leading-snug">
-                    {step.title}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {step.distanceMeters}m &bull; {step.description}
-                  </p>
-                </div>
+          <label className="block text-xs font-semibold text-slate-600">
+            Destination
+            <select
+              value={destinationId}
+              onChange={(event) => {
+                setDestinationId(event.target.value);
+                setUnmatchedDestination('');
+                setClassNavigation(null);
+              }}
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+            >
+              <option value="">Select a prototype destination</option>
+              {['building', 'facility', 'room'].map((category) => (
+                <optgroup
+                  key={category}
+                  label={category === 'room' ? 'Illustrative sample rooms' : category === 'building' ? 'Prototype blocks' : 'Facilities'}
+                >
+                  {[
+                    ...CAMPUS_PROTOTYPE_LOCATIONS.filter((location) => location.category === category),
+                    ...(category === 'facility' && currentLocation ? [currentLocation] : []),
+                  ]
+                    .map((location) => (
+                      <option key={location.id} value={location.id}>
+                        {location.name}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
 
-                <span className="text-[10px] font-mono font-medium text-slate-400 shrink-0">
-                  #{idx + 1}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {/* Quick Help & SOS in Directions */}
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+          <div className="flex gap-2">
             <button
-              onClick={onOpenChatSupport}
-              className="text-xs text-slate-600 hover:text-slate-900 font-medium flex items-center gap-1"
+              type="button"
+              onClick={handleUseCurrentLocation}
+              className="flex items-center justify-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              title="Use live device location"
             >
-              <span className="material-symbols-outlined text-[16px] text-slate-400">chat</span>
-              <span>Need Help?</span>
+              <span className="material-symbols-outlined text-[16px]">my_location</span>
+              GPS
             </button>
-            <a
-              href={`tel:${UNIVERSITY_INFO.emergencyPhone}`}
-              className="text-xs text-red-600 hover:text-red-700 font-semibold flex items-center gap-1"
+            <button
+              type="button"
+              onClick={handleShare}
+              className="flex items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-slate-700 hover:bg-slate-50"
+              title="Share prototype route"
             >
-              <span className="material-symbols-outlined text-[16px]">call</span>
-              <span>Campus Security</span>
-            </a>
+              <span className="material-symbols-outlined text-[16px]">share</span>
+            </button>
           </div>
         </div>
 
-        {/* Right Column: Visual Spatial Route Canvas (8 cols) */}
-        <div className="lg:col-span-8 flex flex-col space-y-3">
-          {/* View Mode Toggle (Map vs 3D vs 2D) */}
-          <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs">
-            <div className="flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-secondary text-[18px]">visibility</span>
-              <span className="text-xs font-bold text-slate-800">Visual Route Mode:</span>
-            </div>
+        {classNavigation && (
+          <div
+            role="status"
+            className="mt-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-950"
+          >
+            <p className="font-semibold">
+              {classNavigation.classTitle} · {routeDestinationName}
+            </p>
+            <p className="mt-1 leading-relaxed">
+              Original timetable location: {classNavigation.originalBuilding || 'Building not specified'}
+              {' · '}
+              {classNavigation.originalRoom || 'Room not specified'}
+              {classNavigation.originalFloor
+                ? ` · ${classNavigation.originalFloor}`
+                : ''}.
+              {classNavigation.roomStatus === 'resolved'
+                ? ' Room selected from the illustrative prototype list; no verified indoor route is available.'
+                : classNavigation.roomStatus === 'unresolved'
+                  ? ` The room “${classNavigation.originalRoom}” could not be matched, so the building or facility is selected instead.`
+                  : ' No room was supplied; the building or facility is selected.'}
+            </p>
+          </div>
+        )}
 
-            <div className="flex items-center bg-slate-100 p-0.5 rounded-lg">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="text-xs text-slate-600">
+            {startLocation && endLocation
+            ? `${displayName(startLocation)} → ${routeDestinationName}`
+              : 'Select a starting point and destination'}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {([
+              ['fast', 'Demo line'],
+              ['accessible', 'Step-free preference'],
+              ['sheltered', 'Sheltered preference'],
+            ] as const).map(([mode, label]) => (
               <button
-                onClick={() => setViewMode('map')}
-                className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1 ${
-                  viewMode === 'map'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                type="button"
+                key={mode}
+                onClick={() => setRouteMode(mode)}
+                aria-pressed={routeMode === mode}
+                className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
+                  routeMode === mode
+                    ? 'bg-slate-800 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                <span className="material-symbols-outlined text-[15px]">map</span>
-                <span>Google Map</span>
+                {label}
               </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setAvoidStairs((value) => !value)}
+              aria-pressed={avoidStairs}
+              className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
+                avoidStairs ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              Avoid stairs
+            </button>
+          </div>
+        </div>
+        {(routeMode !== 'fast' || avoidStairs) && (
+          <p className="mt-2 text-[11px] text-amber-800">
+            This preference is recorded for the prototype display only; no route accessibility or shelter properties have been verified.
+          </p>
+        )}
+      </section>
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        <aside className="order-2 space-y-4 lg:col-span-3">
+          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                Demonstration route
+              </h2>
+              <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-900">
+                NOT VERIFIED
+              </span>
+            </div>
+            {routeAvailable ? (
+              <div className="mt-3 space-y-2 text-xs text-slate-700">
+                <p className="font-semibold">{displayName(startLocation)} → {endLocation?.name}</p>
+                <p className="leading-relaxed text-slate-500">{routeNotice}</p>
+                {indoorDestination && (
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('2d')}
+                    className="text-xs font-semibold text-blue-700 underline"
+                  >
+                    View illustrative floor demo
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+                {routeNotice}
+              </p>
+            )}
+
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
               <button
-                onClick={() => setViewMode('3d')}
-                className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1 ${
-                  viewMode === '3d'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                type="button"
+                disabled
+                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-400"
+                title="Voice guidance is unavailable for unverified prototype routes"
               >
-                <span className="material-symbols-outlined text-[15px]">view_in_ar</span>
-                <span>3D Pathway</span>
+                <span className="material-symbols-outlined text-[16px]">record_voice_over</span>
+                Voice guidance unavailable
               </button>
-              <button
-                onClick={() => setViewMode('2d')}
-                className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors flex items-center gap-1 ${
-                  viewMode === '2d'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                <span className="material-symbols-outlined text-[15px]">floor</span>
-                <span>Floor Plan</span>
-              </button>
+                <span className="material-symbols-outlined text-[16px]">open_in_new</span>
+                Google Maps · campus address
+              </a>
+            </div>
+          </section>
+
+          <section className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3">
+            <button
+              type="button"
+              onClick={onOpenChatSupport}
+              className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
+            >
+              <span className="material-symbols-outlined text-[16px]">chat</span>
+              Need help?
+            </button>
+            <button
+              type="button"
+              onClick={onCallSecurity}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700"
+            >
+              <span className="material-symbols-outlined text-[16px]">call</span>
+              Campus Security
+            </button>
+          </section>
+        </aside>
+
+        <section className="order-1 space-y-3 lg:col-span-9">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
+            <h2 className="text-xs font-bold text-slate-800">Prototype views</h2>
+            <div className="flex rounded-lg bg-slate-100 p-0.5">
+              {([
+                ['map', 'map', 'Outdoor map'],
+                ['3d', 'view_in_ar', '3D demo'],
+                ['2d', 'floor', 'Indoor demo'],
+              ] as const).map(([mode, icon, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setViewMode(mode)}
+                  aria-pressed={viewMode === mode}
+                  className={`flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
+                    viewMode === mode ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">{icon}</span>
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Visualization Container */}
           {viewMode === 'map' && (
-            <GoogleMapView
-              routeStart={routeResult.originPOI}
-              routeEnd={routeResult.destinationPOI}
-              routePolyline={routeResult.pathCoordinates}
+            <CampusPrototypeMap
+              locations={CAMPUS_PROTOTYPE_LOCATIONS}
+              selectedLocationId={destinationId}
+              routeStartId={startId}
+              route={routeAvailable ? lineCoordinates : null}
               userLocation={userLocation}
-              onUserLocationDetected={setUserLocation}
-              onSelectDestination={handleMapSelectDestination}
-              onShowToast={onShowToast}
+              onSelectLocation={handleSelectMapLocation}
             />
           )}
 
           {viewMode === '3d' && (
-            <Wayfinder3DView
-              destinationLabel={destPos}
-              remainingDistance={`${routeResult.totalDistanceMeters}m (${routeResult.estimatedMinutes} min walk)`}
-              onRecenter={() => onShowToast('Recalibrated AR sensor')}
-            />
-          )}
-
-          {viewMode === '2d' && (
-            <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
-              <Floorplan2DView
-                currentLevel={selectedLevel}
-                onSelectLevel={setSelectedLevel}
+            <div>
+              <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                Illustrative 3D scene only; it is not a surveyed building or route.
+              </p>
+              <Wayfinder3DView
+                destinationLabel={endLocation?.name ?? 'Select a destination'}
+                remainingDistance="Illustrative only · no verified path"
+                onRecenter={() => onShowToast('Recentered the illustrative 3D demo.')}
               />
             </div>
           )}
-        </div>
+
+          {viewMode === '2d' && (
+            <Floorplan2DView
+              currentLevel={selectedLevel}
+              onSelectLevel={(level) => setSelectedLevel(level as PrototypeFloor)}
+              selectedRoom={indoorDestination ? endLocation?.id : undefined}
+              onSelectRoom={handleSelectRoom}
+            />
+          )}
+
+          {viewMode === 'map' && (
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              Dashed lines indicate direct-line demonstrations only. The outdoor basemap is OpenStreetMap; Google Maps links search the university address rather than claiming exact block directions.
+            </p>
+          )}
+        </section>
       </div>
     </div>
   );

@@ -5,8 +5,7 @@
     "useDefineForClassFields": false,
     "module": "ESNext",
     "types": [
-      "vite/client",
-      "google.maps"
+      "vite/client"
     ],
     "lib": [
       "ES2022",

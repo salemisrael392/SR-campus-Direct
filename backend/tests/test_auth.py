@@ -11,13 +11,13 @@ from app.main import app
 @pytest.fixture
 def test_database(tmp_path, monkeypatch) -> Engine:
     """Use a temporary SQLite file, never the working PostgreSQL database."""
+
     database_file = tmp_path / "auth_test.sqlite3"
     engine = create_engine(f"sqlite:///{database_file}")
 
     with engine.begin() as connection:
         connection.execute(
-            text(
-                """
+            text("""
                 CREATE TABLE users (
                     id TEXT PRIMARY KEY,
                     external_id TEXT UNIQUE,
@@ -26,14 +26,15 @@ def test_database(tmp_path, monkeypatch) -> Engine:
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     email_verified_at TIMESTAMP NULL,
-                    profile_picture_url TEXT NULL
+                    profile_picture_url TEXT NULL,
+                    role TEXT NOT NULL DEFAULT 'student'
+                        CHECK (role IN ('student', 'surveyor', 'admin'))
                 )
-                """
-            )
+            """)
         )
+
         connection.execute(
-            text(
-                """
+            text("""
                 CREATE TABLE user_credentials (
                     user_id TEXT PRIMARY KEY REFERENCES users(id)
                         ON DELETE CASCADE,
@@ -41,12 +42,13 @@ def test_database(tmp_path, monkeypatch) -> Engine:
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
-                """
-            )
+            """)
         )
 
     monkeypatch.setattr(auth_routes, "get_engine", lambda: engine)
+
     yield engine
+
     engine.dispose()
 
 
@@ -69,24 +71,34 @@ def test_register_creates_account_and_returns_token(
     )
 
     assert response.status_code == 201
+
     data = response.json()
+
     assert data["token_type"] == "bearer"
     assert data["access_token"]
     assert data["user"]["email"] == "student@sru.edu.in"
     assert data["user"]["name"] == "Test Student"
     assert data["user"]["email_verified"] is False
+    assert data["user"]["role"] == "student"
     assert "password_hash" not in data["user"]
 
     with test_database.connect() as connection:
         user_count = connection.execute(
             text("SELECT COUNT(*) FROM users")
         ).scalar_one()
+
         credential_count = connection.execute(
             text("SELECT COUNT(*) FROM user_credentials")
         ).scalar_one()
 
+        role = connection.execute(
+            text("SELECT role FROM users WHERE email = :email"),
+            {"email": "student@sru.edu.in"},
+        ).scalar_one()
+
     assert user_count == 1
     assert credential_count == 1
+    assert role == "student"
 
 
 def test_register_rejects_non_university_email(
@@ -122,8 +134,15 @@ def test_register_rejects_duplicate_email(
         "name": "Test Student",
     }
 
-    first_response = client.post("/api/v1/auth/register", json=payload)
-    second_response = client.post("/api/v1/auth/register", json=payload)
+    first_response = client.post(
+        "/api/v1/auth/register",
+        json=payload,
+    )
+
+    second_response = client.post(
+        "/api/v1/auth/register",
+        json=payload,
+    )
 
     assert first_response.status_code == 201
     assert second_response.status_code == 409
@@ -141,6 +160,7 @@ def test_login_accepts_correct_password(
             "name": "Test Student",
         },
     )
+
     assert registration.status_code == 201
 
     response = client.post(
@@ -152,8 +172,12 @@ def test_login_accepts_correct_password(
     )
 
     assert response.status_code == 200
-    assert response.json()["access_token"]
-    assert response.json()["user"]["email"] == "student@sru.edu.in"
+
+    data = response.json()
+
+    assert data["access_token"]
+    assert data["user"]["email"] == "student@sru.edu.in"
+    assert data["user"]["role"] == "student"
 
 
 def test_login_rejects_wrong_password(
@@ -168,6 +192,7 @@ def test_login_rejects_wrong_password(
             "name": "Test Student",
         },
     )
+
     assert registration.status_code == 201
 
     response = client.post(
@@ -198,7 +223,9 @@ def test_login_rejects_unknown_email(
     assert response.json()["detail"] == "Invalid email or password."
 
 
-def test_me_requires_authentication(client: TestClient) -> None:
+def test_me_requires_authentication(
+    client: TestClient,
+) -> None:
     response = client.get("/api/v1/auth/me")
 
     assert response.status_code == 401
@@ -216,15 +243,21 @@ def test_me_returns_authenticated_user(
             "name": "Test Student",
         },
     )
+
     assert registration.status_code == 201
 
     token = registration.json()["access_token"]
+
     response = client.get(
         "/api/v1/auth/me",
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 200
-    assert response.json()["email"] == "student@sru.edu.in"
-    assert response.json()["name"] == "Test Student"
-    assert "password_hash" not in response.json()
+
+    data = response.json()
+
+    assert data["email"] == "student@sru.edu.in"
+    assert data["name"] == "Test Student"
+    assert data["role"] == "student"
+    assert "password_hash" not in data

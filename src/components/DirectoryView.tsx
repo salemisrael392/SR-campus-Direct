@@ -1,107 +1,122 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import type { CampusMapData } from '../hooks/useCampusMap';
 import { UNIVERSITY_INFO } from '../data/campusData';
 
+interface DirectoryEntry {
+  id: string;
+  category: string;
+  name: string;
+  description: string;
+  department: string;
+  location: string;
+  roomCode: string;
+  phone: string | null;
+  email: string | null;
+  hours: string;
+  urgent: boolean;
+}
+
 interface DirectoryViewProps {
+  mapData?: CampusMapData | null;
   onNavigateToDest: (name: string, roomCode?: string) => void;
   onShowToast: (msg: string) => void;
 }
 
 export const DirectoryView: React.FC<DirectoryViewProps> = ({
+  mapData = null,
   onNavigateToDest,
-  onShowToast
+  onShowToast,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<string>('all');
 
-  const contacts = [
-    {
-      category: 'emergency',
-      name: 'Campus Emergency & Security Control',
-      department: 'Central Security Dispatch',
-      location: 'Main Campus Entrance (Gate 1)',
-      roomCode: 'GATE-01',
-      phone: UNIVERSITY_INFO.emergencyPhone,
-      email: 'security@sru.edu.in',
-      hours: '24/7 All Days',
-      urgent: true
-    },
-    {
-      category: 'academic',
-      name: 'Department of Computer Science & Engineering',
-      department: 'School of Computer Science & AI',
-      location: 'SREC Computer Science Block',
-      roomCode: 'Room 204',
-      phone: '+91 870 281 8333',
-      email: 'hod.cse@sru.edu.in',
-      hours: 'Mon-Sat: 9:00 AM - 5:00 PM',
-      urgent: false
-    },
-    {
-      category: 'academic',
-      name: 'Office of the Dean & Registrar',
-      department: 'Academic Affairs & Examinations',
-      location: 'SREC Main Academic Block',
-      roomCode: 'SREC-101',
-      phone: '+91 870 281 8333',
-      email: 'registrar@sru.edu.in',
-      hours: 'Mon-Sat: 9:30 AM - 5:00 PM',
-      urgent: false
-    },
-    {
-      category: 'research',
-      name: 'SRiX Technology Business Incubator',
-      department: 'MakerSpace & Startup Cohorts',
-      location: 'SRiX Technology Business Incubator',
-      roomCode: 'SRIX-HUB',
-      phone: '+91 870 281 8400',
-      email: 'incubator@srix.io',
-      hours: 'Open 24/7 for Registered Cohorts',
-      urgent: false
-    },
-    {
-      category: 'services',
-      name: 'Hostel & Residential Dining Office',
-      department: 'Student Housing & Dining Affairs',
-      location: 'Student Housing & Dining Complex',
-      roomCode: 'HOSTEL-SQ',
-      phone: '+91 870 281 8350',
-      email: 'warden@sru.edu.in',
-      hours: '6:00 AM - 10:00 PM',
-      urgent: false
-    },
-    {
-      category: 'services',
-      name: 'Sports & Wellness Center',
-      department: 'Physical Education & Athletics',
-      location: 'SR Sports Stadium & Arena',
-      roomCode: 'SPORTS-01',
-      phone: '+91 870 281 8365',
-      email: 'sports@sru.edu.in',
-      hours: '6:00 AM - 9:00 PM',
-      urgent: false
-    },
-    {
-      category: 'academic',
-      name: 'SR Central Auditorium & Events Desk',
-      department: 'Cultural Affairs & Conventions',
-      location: 'SR Central Auditorium & Seminar Complex',
-      roomCode: 'AUD-01',
-      phone: '+91 870 281 8370',
-      email: 'events@sru.edu.in',
-      hours: 'Mon-Sat: 9:00 AM - 6:00 PM',
-      urgent: false
-    }
-  ];
+  const contacts = useMemo<DirectoryEntry[]>(() => {
+    const campusName = mapData?.campus?.name || 'SR University';
+    const buildingIndex = new Map((mapData?.buildings ?? []).map((building) => [building.id, building]));
+    const entries: DirectoryEntry[] = [];
 
-  const filtered = contacts.filter(item => {
-    const matchesSearch =
-      item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.department.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.roomCode.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCategory = filterType === 'all' || item.category === filterType;
-    return matchesSearch && matchesCategory;
-  });
+    for (const building of mapData?.buildings ?? []) {
+      entries.push({
+        id: `building-${building.id}`,
+        category: building.code ? 'academic' : 'services',
+        name: building.name,
+        description: building.description || '',
+        department: `${campusName} building record`,
+        location: building.name,
+        roomCode: building.code || 'BUILDING',
+        phone: null,
+        email: null,
+        hours: 'Approved campus record',
+        urgent: false,
+      });
+    }
+
+    for (const place of mapData?.places ?? []) {
+      const building = place.building_id ? buildingIndex.get(place.building_id) : null;
+      entries.push({
+        id: `place-${place.id}`,
+        category: place.category || 'facility',
+        name: place.name,
+        description: place.description || '',
+        department: building ? `${building.name} location` : `${campusName} place`,
+        location: building ? building.name : campusName,
+        roomCode: place.name,
+        phone: null,
+        email: null,
+        hours: 'Approved campus record',
+        urgent: false,
+      });
+    }
+
+    if (entries.length === 0) {
+      entries.push({
+        id: 'security-empty',
+        category: 'emergency',
+        name: 'Campus Security Dispatch',
+        description: 'Campus security emergency contact',
+        department: 'Central Security Dispatch',
+        location: campusName,
+        roomCode: 'ACTIVE-CAMPUS',
+        phone: UNIVERSITY_INFO.emergencyPhone,
+        email: 'security@sru.edu.in',
+        hours: '24/7 All Days',
+        urgent: true,
+      });
+    }
+
+    const seen = new Set<string>();
+    return entries.filter((entry) => {
+      const key = `${entry.name}|${entry.location}|${entry.roomCode}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [mapData]);
+
+  const filtered = useMemo(() => {
+    const normalizedSearch = searchTerm.trim().toLowerCase();
+
+    return contacts.filter((item) => {
+      const searchableText = [
+        item.name,
+        item.description,
+        item.category,
+        item.department,
+        item.location,
+        item.roomCode,
+        item.phone,
+        item.email,
+        item.hours,
+      ]
+        .filter((value): value is string => Boolean(value))
+        .join(' ')
+        .toLowerCase();
+      const matchesSearch = searchableText.includes(normalizedSearch);
+      const matchesCategory =
+        filterType === 'all' || item.category === filterType;
+      return matchesSearch && matchesCategory;
+    });
+  }, [contacts, filterType, searchTerm]);
 
   return (
     <div className="flex flex-col w-full space-y-4">
@@ -195,13 +210,19 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
             </div>
 
             <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-              <a
-                href={`tel:${item.phone}`}
-                className="font-semibold text-secondary hover:underline flex items-center gap-1"
-              >
-                <span className="material-symbols-outlined text-[15px]">call</span>
-                <span>{item.phone}</span>
-              </a>
+              {item.phone ? (
+                <a
+                  href={`tel:${item.phone}`}
+                  className="font-semibold text-secondary hover:underline flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[15px]">call</span>
+                  <span>{item.phone}</span>
+                </a>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  No phone number listed
+                </span>
+              )}
 
               <button
                 onClick={() => onNavigateToDest(item.location, item.roomCode)}
@@ -216,7 +237,9 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
 
         {filtered.length === 0 && (
           <div className="col-span-full py-8 text-center text-slate-400 text-xs bg-white rounded-xl border border-dashed border-slate-200">
-            No contacts found matching "{searchTerm}"
+            {searchTerm.trim()
+              ? `No directory entries match "${searchTerm.trim()}".`
+              : 'No directory entries are available for this category.'}
           </div>
         )}
       </div>

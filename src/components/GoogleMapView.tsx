@@ -1,313 +1,335 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Map,
-  AdvancedMarker,
-  Pin,
-  InfoWindow,
+  MapContainer,
+  TileLayer,
+  Marker,
+  Popup,
   Polyline,
-  Polygon,
-  useMap
-} from '@vis.gl/react-google-maps';
-import {
-  CAMPUS_POIS,
-  CampusPOI,
-  SR_CAMPUS_BOUNDS,
-  SR_CAMPUS_CENTER
-} from '../data/campusRouting';
-import {
-  CAMPUS_BUILDINGS,
-  CampusBuilding
-} from '../data/campusBuildings';
+  useMap,
+} from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+
+import type {
+  CampusMapData,
+  CampusBuildingRecord,
+  CampusPlaceRecord,
+} from '../hooks/useCampusMap';
+
+interface Coordinate {
+  lat: number;
+  lng: number;
+}
 
 interface GoogleMapViewProps {
+  mapData?: CampusMapData | null;
+  isLoading?: boolean;
+  error?: string | null;
   selectedDestinationId?: string;
   onSelectDestination?: (name: string, roomCode?: string) => void;
   onShowToast: (msg: string) => void;
-  // Wayfinder route synchronization
-  routeStart?: CampusPOI | null;
-  routeEnd?: CampusPOI | null;
-  routePolyline?: Array<{ lat: number; lng: number }> | null;
-  userLocation?: { lat: number; lng: number } | null;
-  onUserLocationDetected?: (loc: { lat: number; lng: number }) => void;
+  routeStart?: { id: string; name: string; lat: number; lng: number } | null;
+  routeEnd?: { id: string; name: string; lat: number; lng: number } | null;
+  routePolyline?: Coordinate[] | null;
+  userLocation?: Coordinate | null;
+  onUserLocationDetected?: (loc: Coordinate) => void;
 }
 
-// Inner controller to pan and manage camera smoothly and fit route bounds
+const hasCoordinates = (
+  latitude: number | null | undefined,
+  longitude: number | null | undefined,
+): latitude is number =>
+  typeof latitude === 'number' &&
+  Number.isFinite(latitude) &&
+  typeof longitude === 'number' &&
+  Number.isFinite(longitude);
+
+function createMarkerIcon(color: string, label?: string) {
+  return L.divIcon({
+    className: 'campus-leaflet-marker',
+    html: `<div style="
+      width:32px;height:32px;border-radius:50% 50% 50% 0;
+      transform:rotate(-45deg);background:${color};
+      border:3px solid white;box-shadow:0 2px 7px #0005;
+      display:flex;align-items:center;justify-content:center;
+      color:white;font-size:12px;font-weight:800;">
+      <span style="transform:rotate(45deg)">${label ?? ''}</span>
+    </div>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 32],
+    popupAnchor: [0, -30],
+  });
+}
+
+const buildingIcon = createMarkerIcon('#475569', 'B');
+const selectedBuildingIcon = createMarkerIcon('#0051d5', 'B');
+const placeIcon = createMarkerIcon('#dc2626', 'P');
+const selectedPlaceIcon = createMarkerIcon('#0051d5', 'P');
+const startIcon = createMarkerIcon('#16a34a', 'S');
+const endIcon = createMarkerIcon('#dc2626', 'E');
+const gpsIcon = L.divIcon({
+  className: 'campus-gps-marker',
+  html: '<div style="width:20px;height:20px;border-radius:50%;background:#2563eb;border:3px solid white;box-shadow:0 0 0 9px #3b82f655"></div>',
+  iconSize: [20, 20],
+  iconAnchor: [10, 10],
+});
+
 const MapCameraController: React.FC<{
-  activePOI: CampusPOI | undefined;
-  activeBuilding: CampusBuilding | undefined;
+  center: Coordinate;
   centerTrigger: number;
-  routePolyline?: Array<{ lat: number; lng: number }> | null;
-  userLocation?: { lat: number; lng: number } | null;
-}> = ({ activePOI, activeBuilding, centerTrigger, routePolyline }) => {
+  userLocation: Coordinate | null;
+}> = ({ center, centerTrigger, userLocation }) => {
   const map = useMap();
 
-  // If a route polyline is active, fit map to route bounds
   useEffect(() => {
-    if (!map || !routePolyline || routePolyline.length < 2) return;
-    const bounds = new google.maps.LatLngBounds();
-    routePolyline.forEach(pt => bounds.extend(pt));
-    map.fitBounds(bounds, { top: 50, bottom: 80, left: 50, right: 50 });
-  }, [map, routePolyline]);
+    map.setView(
+      [center.lat, center.lng],
+      map.getZoom(),
+      { animate: true },
+    );
+  }, [map, center]);
 
-  // If active building changes and no route is active
   useEffect(() => {
-    if (!map || routePolyline) return;
-    if (activeBuilding) {
-      map.panTo(activeBuilding.center);
-      map.setZoom(18);
+    if (centerTrigger > 0) {
+      map.setView([center.lat, center.lng], 17, { animate: true });
     }
-  }, [map, activeBuilding, routePolyline]);
+  }, [map, center, centerTrigger]);
 
-  // If active POI changes and no route or building is targeted
   useEffect(() => {
-    if (!map || routePolyline || activeBuilding) return;
-    if (activePOI) {
-      map.panTo({ lat: activePOI.lat, lng: activePOI.lng });
+    if (userLocation) {
+      map.panTo([userLocation.lat, userLocation.lng], { animate: true });
     }
-  }, [map, activePOI, activeBuilding, routePolyline]);
-
-  // Center campus trigger
-  useEffect(() => {
-    if (!map || centerTrigger === 0) return;
-    map.panTo(SR_CAMPUS_CENTER);
-    map.setZoom(17);
-  }, [map, centerTrigger]);
+  }, [map, userLocation]);
 
   return null;
 };
 
 export const GoogleMapView = React.memo<GoogleMapViewProps>(({
+  mapData = null,
+  isLoading = false,
+  error = null,
   selectedDestinationId,
   onSelectDestination,
   onShowToast,
-  routeStart,
-  routeEnd,
-  routePolyline,
+  routeStart = null,
+  routeEnd = null,
+  routePolyline = null,
   userLocation: initialUserLocation,
-  onUserLocationDetected
+  onUserLocationDetected,
 }) => {
-  const [mapType, setMapType] = useState<'roadmap' | 'satellite' | 'terrain'>('roadmap');
-  const [activePinId, setActivePinId] = useState<string | null>(selectedDestinationId || 'poi-cse-block');
-  const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>('bldg-cse');
-  const [showBuildingFootprints, setShowBuildingFootprints] = useState(true);
-  const [showBuildingCarousel, setShowBuildingCarousel] = useState(false);
-  const [activeFloorIndex, setActiveFloorIndex] = useState(0);
-  const [infoWindowOpen, setInfoWindowOpen] = useState(false);
+  const [selectedPlaceId, setSelectedPlaceId] =
+    useState<string | null>(selectedDestinationId || null);
+  const [selectedBuildingId, setSelectedBuildingId] =
+    useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [centerTrigger, setCenterTrigger] = useState(0);
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(
-    initialUserLocation || null
-  );
   const [isLocating, setIsLocating] = useState(false);
+  const [userLocation, setUserLocation] =
+    useState<Coordinate | null>(initialUserLocation || null);
 
-  // Sync with prop when selected from outside
   useEffect(() => {
-    if (selectedDestinationId) {
-      setActivePinId(selectedDestinationId);
-      // Also match building if applicable
-      const matchedBldg = CAMPUS_BUILDINGS.find(b =>
-        selectedDestinationId.includes(b.id.replace('bldg-', '')) ||
-        b.name.toLowerCase().includes(selectedDestinationId.toLowerCase())
-      );
-      if (matchedBldg) {
-        setSelectedBuildingId(matchedBldg.id);
-      }
-    }
+    setUserLocation(initialUserLocation || null);
+  }, [initialUserLocation]);
+
+  useEffect(() => {
+    setSelectedPlaceId(selectedDestinationId || null);
   }, [selectedDestinationId]);
 
-  const activePOI = useMemo(() => {
-    return CAMPUS_POIS.find(p => {
-      if (!activePinId) return false;
-      const cleanId = activePinId.toLowerCase().replace(/^(dest-|poi-)/, '');
-      const pCleanId = p.id.toLowerCase().replace(/^(dest-|poi-)/, '');
-      return (
-        p.id === activePinId ||
-        cleanId === pCleanId ||
-        p.code.toLowerCase() === activePinId.toLowerCase() ||
-        p.name.toLowerCase().includes(cleanId)
-      );
-    }) || CAMPUS_POIS[4];
-  }, [activePinId]);
+  const buildings = useMemo(() => mapData?.buildings || [], [mapData]);
+  const places = useMemo(() => mapData?.places || [], [mapData]);
 
-  const activeBuilding = useMemo(() => {
-    return CAMPUS_BUILDINGS.find(b => b.id === selectedBuildingId) || CAMPUS_BUILDINGS[1];
-  }, [selectedBuildingId]);
+  const selectedPlace = useMemo(
+    () => places.find((place) => place.id === selectedPlaceId) || null,
+    [places, selectedPlaceId],
+  );
 
-  const handlePOIClick = useCallback((poi: CampusPOI) => {
-    setActivePinId(poi.id);
-    setInfoWindowOpen(true);
-    // Find matching building
-    const matchedBldg = CAMPUS_BUILDINGS.find(b =>
-      poi.name.toLowerCase().includes(b.shortName.toLowerCase()) ||
-      b.name.toLowerCase().includes(poi.shortName.toLowerCase())
+  const selectedBuilding = useMemo(
+    () => buildings.find((building) => building.id === selectedBuildingId) || null,
+    [buildings, selectedBuildingId],
+  );
+
+  const mapCenter = useMemo<Coordinate | null>(() => {
+    if (mapData?.campus && hasCoordinates(
+      mapData.campus.latitude,
+      mapData.campus.longitude,
+    )) {
+      return {
+        lat: mapData.campus.latitude,
+        lng: mapData.campus.longitude as number,
+      };
+    }
+
+    const building = buildings.find((item) =>
+      hasCoordinates(item.latitude, item.longitude),
     );
-    if (matchedBldg) {
-      setSelectedBuildingId(matchedBldg.id);
+    if (building) {
+      return {
+        lat: building.latitude as number,
+        lng: building.longitude as number,
+      };
     }
-    onShowToast(`Selected ${poi.name}`);
-  }, [onShowToast]);
 
-  const handleBuildingSelect = useCallback((building: CampusBuilding) => {
-    setSelectedBuildingId(building.id);
-    setActiveFloorIndex(0);
-    // Match with corresponding POI
-    const matchPOI = CAMPUS_POIS.find(p =>
-      p.name.toLowerCase().includes(building.shortName.toLowerCase()) ||
-      building.name.toLowerCase().includes(p.shortName.toLowerCase())
+    const place = places.find((item) =>
+      hasCoordinates(item.latitude, item.longitude),
     );
-    if (matchPOI) {
-      setActivePinId(matchPOI.id);
+    if (place) {
+      return {
+        lat: place.latitude as number,
+        lng: place.longitude as number,
+      };
     }
-    onShowToast(`Inspecting ${building.name}`);
-  }, [onShowToast]);
 
-  const handleCenterCampus = () => {
-    setCenterTrigger(prev => prev + 1);
-    setActivePinId('poi-srec-main');
-    setSelectedBuildingId('bldg-srec-main');
-    onShowToast('Centered on SR University Campus Core');
-  };
+    return userLocation;
+  }, [mapData, buildings, places, userLocation]);
 
-  const handleGetDirections = (poiName: string, roomCode?: string) => {
-    if (onSelectDestination) {
-      onSelectDestination(poiName, roomCode);
-    }
-    onShowToast(`Routing to ${poiName}...`);
-  };
+  const mappedBuildings = useMemo(
+    () => buildings.filter((item) =>
+      hasCoordinates(item.latitude, item.longitude),
+    ),
+    [buildings],
+  );
 
-  // Real HTML5 Geolocation to pinpoint user's location on campus
-  const handleLocateUser = () => {
+  const mappedPlaces = useMemo(
+    () => places.filter((item) =>
+      hasCoordinates(item.latitude, item.longitude),
+    ),
+    [places],
+  );
+
+  const handleBuildingSelect = useCallback(
+    (building: CampusBuildingRecord) => {
+      setSelectedBuildingId(building.id);
+      setSelectedPlaceId(null);
+      onShowToast(`Selected ${building.name}`);
+    },
+    [onShowToast],
+  );
+
+  const handlePlaceSelect = useCallback(
+    (place: CampusPlaceRecord) => {
+      setSelectedPlaceId(place.id);
+      setSelectedBuildingId(null);
+      onShowToast(`Selected ${place.name}`);
+    },
+    [onShowToast],
+  );
+
+  const handleGetDirections = useCallback(
+    (place: CampusPlaceRecord) => {
+      onSelectDestination?.(place.name);
+      onShowToast(`Selected destination: ${place.name}`);
+    },
+    [onSelectDestination, onShowToast],
+  );
+
+  const handleLocateUser = useCallback(() => {
     if (!navigator.geolocation) {
-      onShowToast('Geolocation is not supported by your browser');
+      onShowToast('Geolocation is not supported by your browser.');
       return;
     }
 
     setIsLocating(true);
-    onShowToast('Acquiring campus GPS signal...');
+    onShowToast('Requesting your current location...');
 
     navigator.geolocation.getCurrentPosition(
-      position => {
+      (position) => {
+        const detected = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        };
+        setUserLocation(detected);
+        onUserLocationDetected?.(detected);
         setIsLocating(false);
-        const { latitude, longitude } = position.coords;
-
-        // Check if user is within SR University Warangal bounds
-        const isNearCampus =
-          latitude >= 18.02 && latitude <= 18.06 &&
-          longitude >= 79.55 && longitude <= 79.60;
-
-        let detectedLoc = { lat: latitude, lng: longitude };
-        if (!isNearCampus) {
-          detectedLoc = { lat: 18.04092, lng: 79.57765 };
-          onShowToast('GPS active • Pinpointed at Campus Entrance (Gate 1)');
-        } else {
-          onShowToast('Pinpointed your live location on campus!');
-        }
-
-        setUserLocation(detectedLoc);
-        if (onUserLocationDetected) {
-          onUserLocationDetected(detectedLoc);
-        }
+        onShowToast('Your current GPS location was detected.');
       },
-      () => {
+      (positionError) => {
         setIsLocating(false);
-        const fallback = { lat: 18.04092, lng: 79.57765 };
-        setUserLocation(fallback);
-        if (onUserLocationDetected) onUserLocationDetected(fallback);
-        onShowToast('Using Campus Entrance Gate 1 as starting point');
+        const message =
+          positionError.code === positionError.PERMISSION_DENIED
+            ? 'Location permission was denied.'
+            : positionError.code === positionError.TIMEOUT
+              ? 'Location request timed out. Please try again.'
+              : 'Unable to determine your current location.';
+        onShowToast(message);
       },
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
     );
-  };
+  }, [onShowToast, onUserLocationDetected]);
+
+  if (isLoading) {
+    return (
+      <div className="w-full h-[550px] rounded-2xl border bg-white flex flex-col items-center justify-center gap-3">
+        <span className="material-symbols-outlined text-3xl animate-spin">progress_activity</span>
+        <p className="text-sm font-semibold text-slate-700">Loading campus map data...</p>
+        <p className="text-xs text-slate-500">Retrieving registered campus locations.</p>
+      </div>
+    );
+  }
+
+  if (error || !mapData) {
+    return (
+      <div className="w-full h-[400px] rounded-2xl border bg-white flex flex-col items-center justify-center p-6 text-center gap-3">
+        <span className="material-symbols-outlined text-3xl text-slate-400">map</span>
+        <h3 className="text-sm font-bold text-slate-900">
+          {error ? 'Campus map unavailable' : 'Campus map data is not available'}
+        </h3>
+        <p className="text-xs text-slate-600 max-w-md">
+          {error || 'Sign in and select an available campus to load its registered buildings and locations.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (!mapCenter) {
+    return (
+      <div className="w-full h-[400px] rounded-2xl border bg-white flex flex-col items-center justify-center p-6 text-center gap-3">
+        <span className="material-symbols-outlined text-4xl text-slate-300">location_off</span>
+        <h3 className="text-sm font-bold text-slate-800">No verified map coordinates</h3>
+        <p className="text-xs text-slate-500 max-w-md">
+          This campus does not yet have a registered geographic location.
+          Map positioning will become available after its coordinates are verified and saved.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div
-      id="google-maps-container"
+      id="campus-map-container"
       className={`relative w-full overflow-hidden rounded-2xl border border-slate-200 shadow-md bg-slate-100 transition-all ${
-        isFullscreen ? 'fixed inset-4 z-50 rounded-2xl' : 'h-[550px] lg:h-[650px]'
+        isFullscreen ? 'fixed inset-4 z-[1000] rounded-2xl' : 'h-[550px] lg:h-[650px]'
       }`}
     >
-      {/* Top Google Maps Controls Header */}
-      <div className="absolute top-3 inset-x-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        {/* Left: Map Type Switcher & Building Footprints Toggle */}
-        <div className="pointer-events-auto flex items-center bg-white/95 backdrop-blur-md shadow-md rounded-lg p-1 border border-slate-200 gap-1">
-          {(['roadmap', 'satellite', 'terrain'] as const).map(type => (
-            <button
-              key={type}
-              onClick={() => {
-                setMapType(type);
-                onShowToast(`Switched to ${type.charAt(0).toUpperCase() + type.slice(1)} view`);
-              }}
-              className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-md transition-colors capitalize ${
-                mapType === type
-                  ? 'bg-secondary text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              {type === 'roadmap' ? 'Map' : type}
-            </button>
-          ))}
-
-          <div className="w-px h-4 bg-slate-200 mx-0.5" />
-
-          {/* Building View Toggle Button */}
-          <button
-            onClick={() => {
-              setShowBuildingFootprints(!showBuildingFootprints);
-              onShowToast(showBuildingFootprints ? 'Building footprints hidden' : 'Building footprints highlighted');
-            }}
-            className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1 ${
-              showBuildingFootprints
-                ? 'bg-blue-50 text-secondary border border-blue-200 shadow-2xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-            title="Toggle school environment building footprints"
-          >
-            <span className="material-symbols-outlined text-[16px]">domain</span>
-            <span>Buildings</span>
-          </button>
-
-          {/* Browse Buildings Carousel Toggle */}
-          <button
-            onClick={() => setShowBuildingCarousel(!showBuildingCarousel)}
-            className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1 ${
-              showBuildingCarousel
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-            title="Browse all campus buildings"
-          >
-            <span className="material-symbols-outlined text-[16px]">apartment</span>
-            <span className="hidden sm:inline">List ({CAMPUS_BUILDINGS.length})</span>
-          </button>
+      <div className="absolute top-3 inset-x-3 z-[1001] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="pointer-events-auto flex items-center bg-white/95 shadow-md rounded-lg p-1 border border-slate-200 gap-2">
+          <span className="px-2 text-[11px] font-semibold text-slate-600">
+            {mappedBuildings.length} buildings
+          </span>
+          <span className="px-2 text-[11px] font-semibold text-slate-600">
+            {mappedPlaces.length} places
+          </span>
+          <span className="px-2 text-[10px] text-slate-400">OpenStreetMap</span>
         </div>
 
-        {/* Right: GPS Pinpoint Status & Fullscreen */}
         <div className="pointer-events-auto flex items-center gap-2">
-          {/* Squeezed Campus Boundary Badge */}
-          <div className="hidden sm:flex items-center gap-1.5 bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 shadow-md">
-            <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
-            <span>SR University Campus Grid</span>
-          </div>
-
-          {/* Locate Me Button */}
           <button
+            type="button"
             onClick={handleLocateUser}
             disabled={isLocating}
-            title="Locate my position on campus"
-            className={`flex items-center gap-1 bg-white hover:bg-slate-50 text-secondary font-semibold text-xs px-3 py-1.5 rounded-lg border border-slate-200 shadow-md transition-all active:scale-95 ${
-              isLocating ? 'opacity-70' : ''
-            }`}
+            title="Locate my current position"
+            className="flex items-center gap-1 bg-white hover:bg-slate-50 text-secondary font-semibold text-xs px-3 py-1.5 rounded-lg border border-slate-200 shadow-md"
           >
             <span className={`material-symbols-outlined text-[17px] ${isLocating ? 'animate-spin' : ''}`}>
               {isLocating ? 'sync' : 'my_location'}
             </span>
             <span className="hidden md:inline">Locate Me</span>
           </button>
-
           <button
-            onClick={() => setIsFullscreen(!isFullscreen)}
-            className="w-8 h-8 bg-white hover:bg-slate-50 text-slate-700 rounded-lg border border-slate-200 shadow-md flex items-center justify-center transition-all active:scale-95"
-            aria-label="Toggle Fullscreen"
+            type="button"
+            onClick={() => setIsFullscreen((current) => !current)}
+            className="w-8 h-8 bg-white text-slate-700 rounded-lg border border-slate-200 shadow-md flex items-center justify-center"
+            aria-label="Toggle fullscreen"
             title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
           >
             <span className="material-symbols-outlined text-[18px]">
@@ -317,391 +339,131 @@ export const GoogleMapView = React.memo<GoogleMapViewProps>(({
         </div>
       </div>
 
-      {/* Real Google Map Instance Squeezed strictly to SR University */}
-      <Map
-        mapId="DEMO_MAP_ID"
-        internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-        defaultCenter={SR_CAMPUS_CENTER}
-        defaultZoom={17}
-        minZoom={15}
-        maxZoom={20}
-        restriction={{
-          latLngBounds: SR_CAMPUS_BOUNDS,
-          strictBounds: false
-        }}
-        mapTypeId={mapType}
-        gestureHandling="greedy"
-        disableDefaultUI={false}
-        keyboardShortcuts={false}
-        className="w-full h-full"
+      <MapContainer
+        center={[mapCenter.lat, mapCenter.lng]}
+        zoom={17}
+        scrollWheelZoom
+        className="w-full h-full z-0"
       >
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+
         <MapCameraController
-          activePOI={activePOI}
-          activeBuilding={activeBuilding}
+          center={mapCenter}
           centerTrigger={centerTrigger}
-          routePolyline={routePolyline}
           userLocation={userLocation}
         />
 
-        {/* Dynamic Route Polyline between Start and Destination */}
-        {routePolyline && routePolyline.length > 1 && (
-          <>
-            <Polyline
-              path={routePolyline}
-              strokeColor="#60a5fa"
-              strokeOpacity={0.6}
-              strokeWeight={8}
-            />
-            <Polyline
-              path={routePolyline}
-              strokeColor="#0051d5"
-              strokeOpacity={0.95}
-              strokeWeight={4}
-            />
-          </>
-        )}
-
-        {/* Campus Building Polygons (Physical Footprints within School Environment) */}
-        {showBuildingFootprints &&
-          CAMPUS_BUILDINGS.map(building => {
-            const isSelected = building.id === selectedBuildingId;
-            return (
-              <Polygon
-                key={building.id}
-                paths={building.footprint}
-                strokeColor={isSelected ? '#1e3a8a' : building.strokeColor}
-                strokeOpacity={isSelected ? 1.0 : 0.85}
-                strokeWeight={isSelected ? 3.5 : 2}
-                fillColor={building.fillColor}
-                fillOpacity={
-                  isSelected
-                    ? 0.55
-                    : mapType === 'satellite'
-                    ? 0.35
-                    : 0.22
-                }
-                onClick={() => handleBuildingSelect(building)}
-              />
-            );
-          })}
-
-        {/* Building Labels and 3D Badges */}
-        {showBuildingFootprints &&
-          CAMPUS_BUILDINGS.map(building => {
-            const isSelected = building.id === selectedBuildingId;
-            return (
-              <AdvancedMarker
-                key={`label-${building.id}`}
-                position={building.center}
-                onClick={() => handleBuildingSelect(building)}
-                title={`${building.name} (${building.code})`}
-              >
-                <div
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold shadow-md cursor-pointer transition-transform border flex items-center gap-1 ${
-                    isSelected
-                      ? 'bg-slate-900 text-white border-white scale-110 ring-2 ring-blue-500'
-                      : 'bg-white/95 text-slate-800 border-slate-300 hover:scale-105'
-                  }`}
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full"
-                    style={{ backgroundColor: building.fillColor }}
-                  />
-                  <span>{building.shortName}</span>
-                </div>
-              </AdvancedMarker>
-            );
-          })}
-
-        {/* User's Live Location Pinpoint */}
-        {userLocation && (
-          <AdvancedMarker
-            position={userLocation}
-            title="Your Current Location"
+        {mappedBuildings.map((building) => (
+          <Marker
+            key={`building-${building.id}`}
+            position={[building.latitude as number, building.longitude as number]}
+            icon={building.id === selectedBuildingId ? selectedBuildingIcon : buildingIcon}
+            eventHandlers={{
+              click: () => handleBuildingSelect(building),
+            }}
           >
-            <div className="relative flex items-center justify-center">
-              <span className="absolute w-7 h-7 rounded-full bg-blue-500/30 animate-ping" />
-              <div className="w-5 h-5 rounded-full bg-blue-600 border-2 border-white shadow-lg flex items-center justify-center">
-                <span className="w-2 h-2 rounded-full bg-white" />
-              </div>
-            </div>
-          </AdvancedMarker>
-        )}
+            <Popup>
+              <strong>{building.name}</strong>
+              {building.code && <div>Code: {building.code}</div>}
+              {building.description && <p>{building.description}</p>}
+            </Popup>
+          </Marker>
+        ))}
 
-        {/* Route Origin Marker (Green Pin) */}
-        {routeStart && (
-          <AdvancedMarker
-            position={{ lat: routeStart.lat, lng: routeStart.lng }}
-            title={`Origin: ${routeStart.name}`}
+        {mappedPlaces.map((place) => (
+          <Marker
+            key={`place-${place.id}`}
+            position={[place.latitude as number, place.longitude as number]}
+            icon={place.id === selectedPlaceId ? selectedPlaceIcon : placeIcon}
+            eventHandlers={{
+              click: () => handlePlaceSelect(place),
+            }}
           >
-            <Pin
-              background="#16a34a"
-              borderColor="#ffffff"
-              glyphColor="#ffffff"
-              scale={1.3}
-            >
-              <span className="text-[11px] font-bold text-white">A</span>
-            </Pin>
-          </AdvancedMarker>
-        )}
-
-        {/* Route Destination Marker (Red Pin) */}
-        {routeEnd && (
-          <AdvancedMarker
-            position={{ lat: routeEnd.lat, lng: routeEnd.lng }}
-            title={`Destination: ${routeEnd.name}`}
-          >
-            <Pin
-              background="#dc2626"
-              borderColor="#ffffff"
-              glyphColor="#ffffff"
-              scale={1.35}
-            >
-              <span className="text-[11px] font-bold text-white">B</span>
-            </Pin>
-          </AdvancedMarker>
-        )}
-
-        {/* All SR University Campus POI Markers */}
-        {CAMPUS_POIS.map(poi => {
-          const isActive = poi.id === activePinId;
-          const isOrigin = routeStart?.id === poi.id;
-          const isDest = routeEnd?.id === poi.id;
-
-          if (isOrigin || isDest) return null;
-
-          return (
-            <AdvancedMarker
-              key={poi.id}
-              position={{ lat: poi.lat, lng: poi.lng }}
-              onClick={() => handlePOIClick(poi)}
-              title={`${poi.name} (${poi.code})`}
-            >
-              <Pin
-                background={poi.pinColor}
-                borderColor="#ffffff"
-                glyphColor="#ffffff"
-                scale={isActive ? 1.25 : 0.9}
-              />
-            </AdvancedMarker>
-          );
-        })}
-
-        {/* Active POI InfoWindow */}
-        {activePOI && infoWindowOpen && !routePolyline && (
-          <InfoWindow
-            position={{ lat: activePOI.lat, lng: activePOI.lng }}
-            onCloseClick={() => setInfoWindowOpen(false)}
-            pixelOffset={[0, -32]}
-            shouldFocus={false}
-            disableAutoPan={true}
-          >
-            <div className="p-2 min-w-[210px] max-w-[280px]">
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[10px] font-bold text-secondary uppercase tracking-wider block">
-                  {activePOI.categoryLabel}
+            <Popup>
+              <div className="min-w-[190px] max-w-[260px]">
+                <span className="text-[10px] font-bold text-blue-700 uppercase">
+                  {place.category}
                 </span>
-                <span className="px-1.5 py-0.2 bg-slate-100 text-slate-800 rounded text-[10px] font-mono font-bold">
-                  {activePOI.code}
-                </span>
-              </div>
-              <h4 className="text-xs font-bold text-slate-900 mt-1 leading-snug">
-                {activePOI.name}
-              </h4>
-              <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">
-                {activePOI.description}
-              </p>
-              <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-[10px] text-slate-500 font-medium">
-                  {activePOI.floorLevel || 'Ground Level'}
-                </span>
+                <h4 className="text-sm font-bold mt-1">{place.name}</h4>
+                {place.description && <p className="text-xs mt-1">{place.description}</p>}
                 <button
-                  onClick={() => handleGetDirections(activePOI.name, activePOI.code)}
-                  className="px-2.5 py-1 bg-secondary hover:bg-blue-600 text-white text-[11px] font-bold rounded shadow-xs transition-colors flex items-center gap-1"
+                  type="button"
+                  onClick={() => handleGetDirections(place)}
+                  className="mt-3 w-full px-3 py-1.5 bg-blue-700 text-white text-xs font-bold rounded-lg"
                 >
-                  <span className="material-symbols-outlined text-[13px]">directions</span>
-                  <span>Directions</span>
+                  Get Directions
                 </button>
               </div>
-            </div>
-          </InfoWindow>
-        )}
-      </Map>
+            </Popup>
+          </Marker>
+        ))}
 
-      {/* Quick Campus Buildings Carousel Bar (Overlay) */}
-      {showBuildingCarousel && (
-        <div className="absolute top-16 inset-x-3 z-20 bg-white/95 backdrop-blur-md rounded-xl p-2.5 shadow-xl border border-slate-200 pointer-events-auto animate-in fade-in slide-in-from-top-2 duration-150">
-          <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100">
-            <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1">
-              <span className="material-symbols-outlined text-[16px] text-secondary">domain</span>
-              <span>SR University Campus Buildings ({CAMPUS_BUILDINGS.length})</span>
-            </span>
+        {userLocation && (
+          <Marker position={[userLocation.lat, userLocation.lng]} icon={gpsIcon}>
+            <Popup>Your current GPS location</Popup>
+          </Marker>
+        )}
+
+        {routeStart && (
+          <Marker position={[routeStart.lat, routeStart.lng]} icon={startIcon}>
+            <Popup>Start: {routeStart.name}</Popup>
+          </Marker>
+        )}
+
+        {routeEnd && (
+          <Marker position={[routeEnd.lat, routeEnd.lng]} icon={endIcon}>
+            <Popup>Destination: {routeEnd.name}</Popup>
+          </Marker>
+        )}
+
+        {routePolyline && routePolyline.length >= 2 && (
+            <Polyline
+              positions={routePolyline.map(
+                (point): [number, number] => [point.lat, point.lng],
+             )}
+             pathOptions={{ color: '#2563eb', weight: 5, opacity: 0.9 }}
+            />
+        )}
+
+
+      </MapContainer>
+
+      {selectedBuilding && (
+        <div className="absolute bottom-3 left-3 z-[1001] max-w-sm w-[calc(100%-1.5rem)] sm:w-auto bg-white/95 rounded-xl p-3 shadow-xl border border-slate-200">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold text-blue-700 uppercase">Registered building</p>
+              <h4 className="text-sm font-bold mt-1">{selectedBuilding.name}</h4>
+              {selectedBuilding.code && <p className="text-xs text-slate-500 mt-1">Code: {selectedBuilding.code}</p>}
+              {selectedBuilding.description && <p className="text-xs text-slate-600 mt-2">{selectedBuilding.description}</p>}
+            </div>
             <button
-              onClick={() => setShowBuildingCarousel(false)}
-              className="text-slate-400 hover:text-slate-600 p-0.5 rounded"
+              type="button"
+              onClick={() => setSelectedBuildingId(null)}
+              aria-label="Close building information"
+              className="text-slate-400 hover:text-slate-700"
             >
               <span className="material-symbols-outlined text-[18px]">close</span>
             </button>
           </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-            {CAMPUS_BUILDINGS.map(bldg => {
-              const isSelected = bldg.id === selectedBuildingId;
-              return (
-                <button
-                  key={bldg.id}
-                  onClick={() => handleBuildingSelect(bldg)}
-                  className={`flex items-center gap-2 p-1.5 pr-3 rounded-lg border text-left shrink-0 transition-all ${
-                    isSelected
-                      ? 'border-secondary bg-blue-50/80 shadow-xs ring-1 ring-secondary/30'
-                      : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50'
-                  }`}
-                >
-                  <img
-                    src={bldg.photoUrl}
-                    alt={bldg.name}
-                    className="w-9 h-9 rounded object-cover ring-1 ring-slate-200 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <span className="text-xs font-bold text-slate-900 block truncate max-w-[140px]">
-                      {bldg.shortName}
-                    </span>
-                    <span className="text-[10px] text-slate-500 block truncate">
-                      {bldg.categoryLabel}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
         </div>
       )}
 
-      {/* Floating Bottom Left: Interactive Building Inspector Drawer */}
-      {activeBuilding && !routePolyline && (
-        <div className="absolute bottom-3 left-3 z-10 max-w-sm sm:max-w-md w-[calc(100%-1.5rem)] sm:w-auto bg-white/95 backdrop-blur-md rounded-2xl p-3.5 shadow-2xl border border-slate-200 pointer-events-auto animate-in fade-in zoom-in-95 duration-150">
-          <div className="flex items-start gap-3">
-            {/* Building Photo */}
-            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden shrink-0 border border-slate-200 shadow-xs">
-              <img
-                src={activeBuilding.photoUrl}
-                alt={activeBuilding.name}
-                className="w-full h-full object-cover"
-              />
-              <span className="absolute bottom-1 right-1 px-1.5 py-0.2 rounded bg-black/60 text-white font-mono text-[9px] font-bold backdrop-blur-xs">
-                {activeBuilding.floorsCount}F
-              </span>
-            </div>
-
-            {/* Building Metadata */}
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-bold text-secondary uppercase tracking-wider block">
-                  {activeBuilding.categoryLabel}
-                </span>
-                <span className="px-1.5 py-0.2 bg-slate-100 text-slate-800 rounded text-[10px] font-mono font-bold">
-                  {activeBuilding.code}
-                </span>
-              </div>
-
-              <h4 className="text-xs sm:text-sm font-bold text-slate-900 leading-tight mt-0.5 truncate">
-                {activeBuilding.name}
-              </h4>
-
-              <p className="text-[11px] text-slate-600 line-clamp-2 mt-1">
-                {activeBuilding.description}
-              </p>
-            </div>
-          </div>
-
-          {/* Interactive Floor Breakdown Selector */}
-          <div className="mt-3 pt-2.5 border-t border-slate-100">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Building Floorplan ({activeBuilding.floors.length} Levels)
-              </span>
-              <span className="text-[10px] text-slate-500 font-medium">
-                {activeBuilding.architecturalStyle}
-              </span>
-            </div>
-
-            {/* Floor Tab Buttons */}
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar mb-2">
-              {activeBuilding.floors.map((fl, idx) => (
-                <button
-                  key={fl.floorNumber}
-                  onClick={() => setActiveFloorIndex(idx)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors shrink-0 ${
-                    activeFloorIndex === idx
-                      ? 'bg-secondary text-white shadow-2xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {fl.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Selected Floor Details */}
-            {activeBuilding.floors[activeFloorIndex] && (
-              <div className="bg-slate-50 rounded-lg p-2 border border-slate-200 text-xs">
-                <div className="font-bold text-slate-800 text-[11px]">
-                  {activeBuilding.floors[activeFloorIndex].name}
-                </div>
-                <div className="flex flex-wrap gap-1 mt-1">
-                  {activeBuilding.floors[activeFloorIndex].highlights.map((h, i) => (
-                    <span
-                      key={i}
-                      className="px-1.5 py-0.5 rounded bg-white text-slate-700 font-medium text-[10px] border border-slate-200"
-                    >
-                      {h}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Building Key Facilities Chips */}
-          <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {activeBuilding.facilities.slice(0, 3).map((fac, i) => (
-              <span
-                key={i}
-                className="px-2 py-0.5 rounded-full bg-blue-50 text-secondary text-[10px] font-medium shrink-0 flex items-center gap-1"
-              >
-                <span className="w-1 h-1 rounded-full bg-secondary" />
-                <span>{fac}</span>
-              </span>
-            ))}
-          </div>
-
-          {/* Action Row */}
-          <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-            <span className="text-[10px] text-slate-500">
-              Total Area: <span className="font-semibold text-slate-700">{activeBuilding.totalAreaSqFt}</span>
-            </span>
-
-            <button
-              onClick={() => handleGetDirections(activeBuilding.name, activeBuilding.code)}
-              className="px-3.5 py-1.5 bg-secondary hover:bg-blue-600 text-white text-xs font-semibold rounded-lg shadow-xs transition-all flex items-center gap-1.5 active:scale-95"
-            >
-              <span className="material-symbols-outlined text-[15px]">directions</span>
-              <span>Navigate to Building</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Floating Bottom Right: Campus Recenter Tool */}
-      <div className="absolute bottom-4 right-4 z-10 flex flex-col gap-1.5 pointer-events-auto">
+      <div className="absolute bottom-4 right-4 z-[1001]">
         <button
-          onClick={handleCenterCampus}
-          title="Center on SR University Campus Core"
-          className="w-10 h-10 bg-white hover:bg-slate-50 text-secondary rounded-lg border border-slate-200 shadow-md flex items-center justify-center transition-all active:scale-95"
+          type="button"
+          onClick={() => setCenterTrigger((current) => current + 1)}
+          title="Center on registered campus location"
+          className="w-10 h-10 bg-white text-blue-700 rounded-lg border border-slate-200 shadow-md flex items-center justify-center"
         >
-          <span className="material-symbols-outlined text-[20px]">my_location</span>
+          <span className="material-symbols-outlined text-[20px]">center_focus_strong</span>
         </button>
       </div>
     </div>
   );
 });
+
+GoogleMapView.displayName = 'GoogleMapView';

@@ -1,4 +1,6 @@
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -19,6 +21,7 @@ class UserResponse(BaseModel):
     name: str | None = None
     email_verified: bool
     profile_picture_url: str | None = None
+    role: Literal["student", "surveyor", "admin"] = "student"
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { CampusNotification } from '../types';
-import { INITIAL_NOTIFICATIONS } from '../data/campusData';
 
 interface NotificationsModalProps {
   isOpen: boolean;
@@ -11,9 +10,9 @@ interface NotificationsModalProps {
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   isOpen,
   onClose,
-  onShowToast
+  onShowToast,
 }) => {
-  const [notifications, setNotifications] = useState<CampusNotification[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<CampusNotification[]>([]);
 
   if (!isOpen) return null;
 

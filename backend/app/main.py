@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -10,6 +11,8 @@ from app.routes.auth import router as auth_router
 from app.routes.profile import router as profile_router
 from app.routes.srux import router as srux_router
 from app.routes.timetable import router as timetable_router
+from app.routes.survey import router as survey_router
+from app.routes.campuses import router as campuses_router
 
 
 settings = get_settings()
@@ -43,6 +46,8 @@ app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(profile_router, prefix=settings.api_prefix)
 app.include_router(timetable_router, prefix=settings.api_prefix)
 app.include_router(srux_router, prefix=settings.api_prefix)
+app.include_router(survey_router, prefix=settings.api_prefix)
+app.include_router(campuses_router, prefix=settings.api_prefix)
 
 # Serve profile pictures and other uploaded media.
 app.mount(

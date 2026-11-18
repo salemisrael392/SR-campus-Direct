@@ -1,4 +1,12 @@
-export type TabType = 'explore' | 'timetable' | 'wayfinder' | 'directory' | 'profile';
+
+export type TabType =
+  | 'explore'
+  | 'timetable'
+  | 'wayfinder'
+  | 'directory'
+  | 'profile'
+  | 'survey'
+  | 'admin';
 
 export type RouteMode = 'fast' | 'sheltered' | 'accessible';
 

@@ -1,3 +1,4 @@
+
 import React, { useEffect, useRef, useState } from 'react';
 
 export interface AuthUser {
@@ -6,6 +7,7 @@ export interface AuthUser {
   name: string | null;
   email_verified: boolean;
   profile_picture_url: string | null;
+  role: 'student' | 'surveyor' | 'admin';
 }
 
 interface AuthResponse {
@@ -36,6 +38,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
   const emailInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -48,6 +51,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     };
 
     window.addEventListener('keydown', handleKeyDown);
+
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, isSubmitting]);
 
@@ -57,7 +61,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setPassword('');
   };
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
     event.preventDefault();
     setError('');
 
@@ -81,6 +87,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     try {
       const endpoint = mode === 'login' ? 'login' : 'register';
+
       const payload =
         mode === 'login'
           ? { email: normalizedEmail, password }
@@ -88,7 +95,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       const response = await fetch(`${API_URL}/auth/${endpoint}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify(payload),
       });
 
@@ -102,6 +111,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           data && 'detail' in data && typeof data.detail === 'string'
             ? data.detail
             : 'We could not complete your request. Please try again.';
+
         throw new Error(detail);
       }
 
@@ -147,7 +157,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           aria-label="Close sign-in window"
           className="absolute right-4 top-5 flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
         >
-          <span aria-hidden="true" className="text-2xl leading-none">×</span>
+          <span aria-hidden="true" className="text-2xl leading-none">
+            ×
+          </span>
         </button>
 
         <div className="px-6 pb-7 pt-7 sm:px-8 sm:pb-8">
@@ -160,6 +172,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 school
               </span>
             </div>
+
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">
                 SR University
@@ -176,6 +189,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           >
             {mode === 'login' ? 'Welcome back' : 'Create your account'}
           </h2>
+
           <p className="mt-2 text-sm leading-6 text-slate-500">
             {mode === 'login'
               ? 'Sign in to access your personal timetable and student features.'
@@ -198,6 +212,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             >
               Sign in
             </button>
+
             <button
               type="button"
               onClick={() => switchMode('register')}
@@ -221,6 +236,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 >
                   Full name
                 </label>
+
                 <input
                   id="auth-name"
                   autoComplete="name"
@@ -242,6 +258,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               >
                 University email
               </label>
+
               <input
                 ref={emailInputRef}
                 id="auth-email"
@@ -263,6 +280,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               >
                 Password
               </label>
+
               <input
                 id="auth-password"
                 type="password"

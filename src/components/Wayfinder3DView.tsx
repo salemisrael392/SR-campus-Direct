@@ -8,13 +8,14 @@ interface Wayfinder3DViewProps {
 }
 
 export const Wayfinder3DView: React.FC<Wayfinder3DViewProps> = ({
-  destinationLabel = 'Room 204 (Level 2)',
-  remainingDistance = '45m left'
+  destinationLabel = 'Select a destination',
+  remainingDistance = 'Illustrative only'
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const [cameraMode, setCameraMode] = useState<'ar_digital' | 'ar_camera'>('ar_digital');
   const [isCalibrating, setIsCalibrating] = useState(false);
   const [compassDegrees, setCompassDegrees] = useState(14);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -34,11 +35,17 @@ export const Wayfinder3DView: React.FC<Wayfinder3DViewProps> = ({
 
     // Renderer setup
     const isHeadless = typeof navigator !== 'undefined' && (/HeadlessChrome/i.test(navigator.userAgent) || navigator.webdriver);
-    const renderer = new THREE.WebGLRenderer({
-      alpha: true,
-      antialias: true,
-      powerPreference: 'high-performance'
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        powerPreference: 'high-performance'
+      });
+    } catch {
+      setWebglUnavailable(true);
+      return;
+    }
     renderer.setSize(width, height);
     renderer.setPixelRatio(isHeadless ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -124,7 +131,7 @@ export const Wayfinder3DView: React.FC<Wayfinder3DViewProps> = ({
       new THREE.Vector3(-0.2, 0.25, -6),
       new THREE.Vector3(0.8, 0.3, -9),
       new THREE.Vector3(1.4, 0.35, -12),
-      new THREE.Vector3(1.8, 0.4, -15) // Door 204
+      new THREE.Vector3(1.8, 0.4, -15)
     ]);
 
     const tubeGeo = new THREE.TubeGeometry(navPathCurve, 64, 0.08, 8, false);
@@ -204,7 +211,7 @@ export const Wayfinder3DView: React.FC<Wayfinder3DViewProps> = ({
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 36px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('ROOM 204', 128, 52);
+      ctx.fillText('SAMPLE DESTINATION', 128, 52);
       ctx.fillStyle = '#7bd0ff';
       ctx.font = '600 20px "Inter", sans-serif';
       ctx.fillText('CS301 LECTURE', 128, 86);
@@ -370,20 +377,33 @@ export const Wayfinder3DView: React.FC<Wayfinder3DViewProps> = ({
     <div className="relative w-full h-72 rounded-2xl overflow-hidden bg-slate-900 shadow-inner select-none">
       {/* Optional Simulated Camera Backdrop */}
       {cameraMode === 'ar_camera' && (
-        <div
-          className="absolute inset-0 bg-cover bg-center opacity-40 transition-opacity duration-300 pointer-events-none"
-          style={{
-            backgroundImage:
-              'url("https://images.unsplash.com/photo-1541829070764-84a7d30dd3f3?auto=format&fit=crop&w=800&q=80")'
-          }}
-        />
+        <>
+          <div
+            className="absolute inset-0 bg-cover bg-center opacity-40 transition-opacity duration-300 pointer-events-none"
+            style={{
+              backgroundImage:
+                'url("https://images.unsplash.com/photo-1541829070764-84a7d30dd3f3?auto=format&fit=crop&w=800&q=80")'
+            }}
+          />
+          <span className="absolute bottom-20 left-3 z-10 rounded bg-slate-950/80 px-2 py-1 text-[10px] text-white">
+            Stock illustration · not SR University
+          </span>
+        </>
       )}
 
       {/* 3D WebGL Canvas Mount Container */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing" />
+      {webglUnavailable && (
+        <div
+          role="status"
+          className="absolute inset-0 z-20 grid place-items-center bg-slate-900 p-6 text-center text-sm text-white"
+        >
+          The illustrative 3D preview is unavailable because WebGL could not be initialized. Use the outdoor map or indoor diagram instead.
+        </div>
+      )}
 
       {/* Top AR HUD Bar */}
-      <div className="absolute top-3 inset-x-3 flex items-center justify-between pointer-events-none z-10">
+      <div className={`absolute top-3 inset-x-3 flex items-center justify-between pointer-events-none z-10 ${webglUnavailable ? 'hidden' : ''}`}>
         {/* Pulsating AR Beacon Status */}
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-md border border-white/10 text-white shadow-lg pointer-events-auto">
           <span className="relative flex h-2.5 w-2.5">
@@ -391,7 +411,7 @@ export const Wayfinder3DView: React.FC<Wayfinder3DViewProps> = ({
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-400" />
           </span>
           <span className="font-label-sm text-label-sm font-semibold tracking-wide text-sky-200">
-            AR Live Waypoint • SREC CSE Block L2
+            Illustrative 3D prototype view
           </span>
         </div>
 
@@ -423,7 +443,7 @@ export const Wayfinder3DView: React.FC<Wayfinder3DViewProps> = ({
       </div>
 
       {/* Swipe to rotate 3D view badge */}
-      <div className="absolute top-12 left-1/2 -translate-x-1/2 pointer-events-none z-10">
+      <div className={`absolute top-12 left-1/2 -translate-x-1/2 pointer-events-none z-10 ${webglUnavailable ? 'hidden' : ''}`}>
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-950/70 backdrop-blur-sm border border-white/10 text-[11px] text-slate-300 font-code-sm">
           <span className="material-symbols-outlined text-[13px] text-sky-400">pan_tool</span>
           Swipe to rotate 3D corridor view
@@ -431,22 +451,22 @@ export const Wayfinder3DView: React.FC<Wayfinder3DViewProps> = ({
       </div>
 
       {/* Bottom Floating Guidance Card */}
-      <div className="absolute bottom-3 inset-x-3 pointer-events-auto z-10">
+      <div className={`absolute bottom-3 inset-x-3 pointer-events-auto z-10 ${webglUnavailable ? 'hidden' : ''}`}>
         <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-900/95 backdrop-blur-lg border border-sky-500/30 shadow-xl text-white">
           <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center shrink-0 shadow-sm text-white">
-            <span className="material-symbols-outlined text-[24px]">turn_slight_right</span>
+            <span className="material-symbols-outlined text-[24px]">view_in_ar</span>
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-1">
               <span className="font-title-sm text-title-sm text-white font-semibold truncate">
-                Turn slightly right in 15m
+                Illustrative scene preview
               </span>
               <span className="font-code-sm text-code-sm text-sky-400 font-bold shrink-0">
                 {remainingDistance}
               </span>
             </div>
             <span className="font-body-sm text-body-sm text-slate-300 text-[12px] block truncate">
-              Proceed along Eng Corridor to {destinationLabel}
+              Not a verified campus corridor or walking direction · {destinationLabel}
             </span>
           </div>
         </div>

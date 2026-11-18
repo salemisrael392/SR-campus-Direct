@@ -1,12 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { CAMPUS_POIS, CampusPOI } from '../data/campusRouting';
+
+export interface CampusLocationSuggestion {
+  id: string;
+  label: string;
+  description?: string;
+  code?: string;
+}
 
 interface CampusLocationInputProps {
   label: string;
   value: string;
   placeholder?: string;
   isOrigin?: boolean;
-  onSelectPOI: (poi: CampusPOI) => void;
+  options?: CampusLocationSuggestion[];
+  onSelectPOI?: (poi: CampusLocationSuggestion) => void;
   onChangeValue: (val: string) => void;
   onUseCurrentLocation?: () => void;
   isLocating?: boolean;
@@ -17,10 +24,11 @@ export const CampusLocationInput: React.FC<CampusLocationInputProps> = ({
   value,
   placeholder = 'Type campus building or room...',
   isOrigin = false,
+  options = [],
   onSelectPOI,
   onChangeValue,
   onUseCurrentLocation,
-  isLocating = false
+  isLocating = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -37,23 +45,24 @@ export const CampusLocationInput: React.FC<CampusLocationInputProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Filter matching campus POIs
   const query = value.trim().toLowerCase();
-  const filteredPOIs = CAMPUS_POIS.filter(poi => {
+  const filteredPOIs = options.filter((poi) => {
     if (!query) return true;
-    return (
-      poi.name.toLowerCase().includes(query) ||
-      poi.shortName.toLowerCase().includes(query) ||
-      poi.code.toLowerCase().includes(query) ||
-      poi.categoryLabel.toLowerCase().includes(query) ||
-      (poi.roomDetails && poi.roomDetails.toLowerCase().includes(query)) ||
-      poi.aliases.some(a => a.toLowerCase().includes(query))
-    );
+
+    const haystacks = [
+      poi.label,
+      poi.description ?? '',
+      poi.code ?? '',
+    ]
+      .join(' ')
+      .toLowerCase();
+
+    return haystacks.includes(query);
   });
 
-  const handleSelect = (poi: CampusPOI) => {
-    onChangeValue(poi.name);
-    onSelectPOI(poi);
+  const handleSelect = (poi: CampusLocationSuggestion) => {
+    onChangeValue(poi.label);
+    onSelectPOI?.(poi);
     setIsOpen(false);
   };
 
@@ -163,30 +172,27 @@ export const CampusLocationInput: React.FC<CampusLocationInputProps> = ({
             </button>
           )}
 
-          {/* Popular Campus Chips */}
-          <div className="p-2 border-b border-slate-100 bg-slate-50/70 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0 pl-1">
-              Quick:
-            </span>
-            {['Gate 1', 'CSE Block', 'Library', 'Hostels', 'SRiX'].map(short => {
-              const matched = CAMPUS_POIS.find(p => p.shortName.toLowerCase().includes(short.toLowerCase()));
-              if (!matched) return null;
-              return (
+          {options.length > 0 && (
+            <div className="p-2 border-b border-slate-100 bg-slate-50/70 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0 pl-1">
+                Quick:
+              </span>
+              {options.slice(0, 5).map((option) => (
                 <button
-                  key={short}
+                  key={option.id}
                   type="button"
-                  onClick={() => handleSelect(matched)}
+                  onClick={() => handleSelect(option)}
                   className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white hover:bg-slate-200 border border-slate-200 text-slate-700 whitespace-nowrap transition-colors shrink-0"
                 >
-                  {short}
+                  {option.label}
                 </button>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          )}
 
           {/* Matching Campus Places List */}
           <div className="overflow-y-auto max-h-52 divide-y divide-slate-100">
-            {filteredPOIs.map(poi => (
+            {filteredPOIs.map((poi) => (
               <button
                 key={poi.id}
                 type="button"
@@ -196,15 +202,19 @@ export const CampusLocationInput: React.FC<CampusLocationInputProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-bold text-slate-900 group-hover:text-secondary truncate">
-                      {poi.name}
+                      {poi.label}
                     </span>
-                    <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-600 group-hover:bg-blue-50 group-hover:text-blue-700 shrink-0">
-                      {poi.code}
-                    </span>
+                    {poi.code && (
+                      <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-600 group-hover:bg-blue-50 group-hover:text-blue-700 shrink-0">
+                        {poi.code}
+                      </span>
+                    )}
                   </div>
-                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                    {poi.categoryLabel} &bull; {poi.description}
-                  </p>
+                  {poi.description && (
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {poi.description}
+                    </p>
+                  )}
                 </div>
                 <span className="material-symbols-outlined text-[16px] text-slate-300 group-hover:text-secondary shrink-0">
                   north_east
@@ -214,7 +224,7 @@ export const CampusLocationInput: React.FC<CampusLocationInputProps> = ({
 
             {filteredPOIs.length === 0 && (
               <div className="px-4 py-6 text-center text-xs text-slate-400">
-                No campus location found matching "{value}". Try "Gate 1", "CSE", or "Library".
+                No approved campus navigation point matches "{value}".
               </div>
             )}
           </div>

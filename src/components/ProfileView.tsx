@@ -27,6 +27,27 @@ interface ProfileViewProps {
   onOpenUploadSchedule: () => void;
 }
 
+const ROLE_DETAILS = {
+  student: {
+    label: 'Student',
+    description: 'Standard university student account',
+    icon: 'school',
+    styles: 'bg-blue-50 text-blue-700 ring-blue-100',
+  },
+  surveyor: {
+    label: 'Campus Surveyor',
+    description: 'Authorized campus data collection account',
+    icon: 'travel_explore',
+    styles: 'bg-purple-50 text-purple-700 ring-purple-100',
+  },
+  admin: {
+    label: 'Administrator',
+    description: 'Campus Companion administration account',
+    icon: 'admin_panel_settings',
+    styles: 'bg-amber-50 text-amber-700 ring-amber-100',
+  },
+} as const;
+
 export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
   authToken,
@@ -48,6 +69,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const displayName = user.name?.trim() || 'Name not provided';
 
+  const role = ROLE_DETAILS[user.role] || ROLE_DETAILS.student;
+
   const initials = displayName
     .split(/\s+/)
     .filter(Boolean)
@@ -60,11 +83,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   ) => {
     const file = event.target.files?.[0];
 
-    if (!file) {
-      return;
-    }
+    if (!file) return;
 
-    // Allow selecting the same file again later.
     event.target.value = '';
 
     if (!ALLOWED_PROFILE_PICTURE_TYPES.includes(file.type)) {
@@ -122,19 +142,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setIsUploadingPicture(false);
     }
   };
-
   const handleRemoveProfilePicture = async () => {
-    if (!user.profile_picture_url || isRemovingPicture) {
-      return;
-    }
+    if (!user.profile_picture_url || isRemovingPicture) return;
 
     const confirmed = window.confirm(
       'Are you sure you want to remove your profile picture?',
     );
 
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
 
     setIsRemovingPicture(true);
 
@@ -173,17 +188,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setIsRemovingPicture(false);
     }
   };
-
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col space-y-5">
 
       {/* Authenticated user profile */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
 
           <div className="flex min-w-0 items-center gap-4">
-
             <div className="flex shrink-0 flex-col items-center gap-2">
               <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-xl bg-blue-50 text-2xl font-bold text-blue-800 ring-1 ring-blue-100">
                 {user.profile_picture_url ? (
@@ -232,9 +244,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             <div className="min-w-0">
-
               <div className="flex flex-wrap items-center gap-2">
-
                 <h2 className="break-words text-xl font-bold tracking-tight text-slate-900">
                   {displayName}
                 </h2>
@@ -244,7 +254,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     Verified
                   </span>
                 )}
-
               </div>
 
               <p className="mt-1 break-all text-xs text-slate-600">
@@ -255,11 +264,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {UNIVERSITY_INFO.name}
               </p>
 
+              <div className="mt-3">
+                <span className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold ring-1 ${role.styles}`}>
+                  <span className="material-symbols-outlined text-base">
+                    {role.icon}
+                  </span>
+                  {role.label}
+                </span>
+              </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
-
             <button
               type="button"
               onClick={onOpenUploadSchedule}
@@ -278,20 +294,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             >
               Sign out
             </button>
-
           </div>
         </div>
       </section>
 
       {/* Actual account information */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-
         <div className="mb-5 flex items-center gap-3">
-
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-            <span className="material-symbols-outlined">
-              person
-            </span>
+            <span className="material-symbols-outlined">person</span>
           </div>
 
           <div>
@@ -302,11 +313,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               Information associated with your authenticated account.
             </p>
           </div>
-
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-
           <div className="rounded-lg bg-slate-50 p-4">
             <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Full Name
@@ -336,6 +345,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
           <div className="rounded-lg bg-slate-50 p-4">
             <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Account Role
+            </p>
+            <p className="text-sm font-semibold text-slate-900">
+              {role.label}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {role.description}
+            </p>
+          </div>
+
+          <div className="rounded-lg bg-slate-50 p-4">
+            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Email Verification
             </p>
             <p className={`text-sm font-semibold ${
@@ -346,21 +367,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {user.email_verified ? 'Verified' : 'Not verified'}
             </p>
           </div>
-
         </div>
       </section>
 
       {/* Navigation preferences */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-
         <h3 className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-500">
           Navigation Preferences
         </h3>
+        <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+          These preferences are temporary screen settings. They are not saved to your account and do not change the prototype route.
+        </p>
 
         <div className="space-y-5 text-xs">
-
           <div className="flex items-center justify-between gap-4">
-
             <div>
               <span className="block font-semibold text-slate-900">
                 Prioritize Step-Free Routes
@@ -391,11 +411,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 stepFreeDefault ? 'translate-x-5' : 'translate-x-0'
               }`} />
             </button>
-
           </div>
 
           <div className="flex items-center justify-between gap-4">
-
             <div>
               <span className="block font-semibold text-slate-900">
                 Voice Guidance &amp; Chimes
@@ -426,23 +444,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 audioFeedback ? 'translate-x-5' : 'translate-x-0'
               }`} />
             </button>
-
           </div>
 
           <div>
-
             <span className="mb-2 block font-semibold text-slate-900">
               Estimated Walking Pace
             </span>
 
             <div className="grid grid-cols-3 gap-2">
-
               {[
                 { id: 'relaxed' as const, label: 'Relaxed', speed: '3 km/h' },
                 { id: 'normal' as const, label: 'Normal', speed: '4.5 km/h' },
                 { id: 'brisk' as const, label: 'Brisk', speed: '6 km/h' },
               ].map((pace) => (
-
                 <button
                   type="button"
                   key={pace.id}
@@ -462,15 +476,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {pace.speed}
                   </span>
                 </button>
-
               ))}
-
             </div>
           </div>
-
         </div>
       </section>
-
     </div>
   );
 };

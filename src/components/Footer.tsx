@@ -11,7 +11,7 @@ export const Footer: React.FC<FooterProps> = ({ onTabChange }) => {
     <footer className="w-full bg-slate-900 text-slate-400 border-t border-slate-800 mt-auto py-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
-          {/* Left: Brand & Coordinates */}
+          {/* Left: Brand & Location */}
           <div className="flex items-center gap-3">
             <img
               src={UNIVERSITY_INFO.logoUrl}
@@ -22,7 +22,7 @@ export const Footer: React.FC<FooterProps> = ({ onTabChange }) => {
               <span className="font-semibold text-white">{UNIVERSITY_INFO.name}</span>
               <span>&bull;</span>
               <span>Warangal, Telangana</span>
-              <span className="hidden sm:inline text-slate-500 font-mono">(18.0418° N, 79.5788° E)</span>
+              <span className="hidden sm:inline text-slate-500">Ananthasagar, Hasanparthy</span>
             </div>
           </div>
 
