@@ -190,6 +190,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col space-y-5">
+      <header className="page-heading px-1">
+        <p className="page-eyebrow">Account</p>
+        <h1 className="page-title">Your profile</h1>
+        <p className="page-description">
+          Manage your account details and timetable preferences.
+        </p>
+      </header>
 
       {/* Authenticated user profile */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">

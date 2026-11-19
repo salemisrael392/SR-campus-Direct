@@ -70,6 +70,7 @@ const API_URL = (
 ).replace(/\/+$/, '');
 
 const AUTH_TOKEN_STORAGE_KEY = 'sr-campus-auth-token';
+const THEME_STORAGE_KEY = 'sr-campus-theme';
 
 interface TimetableApiEntry {
 
@@ -304,7 +305,29 @@ function removeStoredAuthToken(): void {
 
 }
 
+function getStoredTheme(): boolean {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
+
+  const [isDarkTheme, setIsDarkTheme] = useState<boolean>(() => getStoredTheme());
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('theme-dark', isDarkTheme);
+    root.dataset.theme = isDarkTheme ? 'dark' : 'light';
+
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, isDarkTheme ? 'dark' : 'light');
+    } catch {
+      // The active theme still applies for this session when storage is unavailable.
+    }
+  }, [isDarkTheme]);
 
   const [activeTab, setActiveTab] =
 
@@ -1757,7 +1780,7 @@ const showToast = React.useCallback((message: string) => {
 
   return (
 
-    <div className="flex min-h-screen w-full flex-col bg-slate-50 text-on-surface antialiased">
+    <div className="flex min-h-screen min-h-svh w-full flex-col bg-app-page text-app-text antialiased">
 
         <Header
 
@@ -1773,11 +1796,11 @@ const showToast = React.useCallback((message: string) => {
 
           unreadCount={0}
 
-          onQuickSearch={() => setIsQuickSearchOpen(true)}
-
+          isDarkTheme={isDarkTheme}
+          onToggleTheme={() => setIsDarkTheme((current) => !current)}
         />
 
-        <main className="w-full min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 xl:px-10">
+        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
 
           {activeTab === 'explore' && (
 
@@ -1875,7 +1898,8 @@ const showToast = React.useCallback((message: string) => {
                 <TimetableView
 
                   classes={timetableClasses}
-
+                  isDarkTheme={isDarkTheme}
+                  onToggleTheme={() => setIsDarkTheme((current) => !current)}
                   sruxActive={sruxActive}
 
                   onAddClass={handleAddClass}

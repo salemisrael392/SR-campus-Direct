@@ -33,11 +33,21 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [
+        origins = [
             origin.strip()
             for origin in self.frontend_origins.split(",")
             if origin.strip()
         ]
+        if self.app_env.lower() in {"development", "dev"}:
+            origins.extend(
+                [
+                    "http://localhost:3000",
+                    "http://127.0.0.1:3000",
+                    "http://localhost:5173",
+                    "http://127.0.0.1:5173",
+                ]
+            )
+        return list(dict.fromkeys(origins))
 
     @property
     def normalized_university_email_domain(self) -> str:

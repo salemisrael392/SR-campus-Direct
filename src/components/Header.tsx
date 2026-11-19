@@ -16,6 +16,8 @@ interface HeaderProps {
   user: AuthUser | null;
   unreadCount?: number;
   onQuickSearch?: () => void;
+  isDarkTheme: boolean;
+  onToggleTheme: () => void;
 }
 
 interface NavItem {
@@ -33,6 +35,8 @@ export const Header: React.FC<HeaderProps> = ({
   user,
   unreadCount = 0,
   onQuickSearch,
+  isDarkTheme,
+  onToggleTheme,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -174,7 +178,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200 shadow-xs">
+    <header className="sticky top-0 z-40 w-full border-b border-app-border bg-app-nav text-app-text shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
 
@@ -188,7 +192,9 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <img
                 alt="SR University Logo"
-                className="h-10 sm:h-11 w-auto object-contain rounded"
+                className={`h-10 sm:h-11 w-auto object-contain rounded ${
+                  isDarkTheme ? 'brightness-0 invert' : ''
+                }`}
                 src={UNIVERSITY_INFO.logoUrl}
               />
             </button>
@@ -292,6 +298,22 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
 
                   <div className="p-2 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleTheme();
+                        setIsMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-slate-50 text-slate-700 transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[19px] text-slate-500">
+                        {isDarkTheme ? 'light_mode' : 'dark_mode'}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-800">
+                        {isDarkTheme ? 'Switch to light theme' : 'Switch to dark theme'}
+                      </span>
+                    </button>
+
                     {onQuickSearch && (
                       <button
                         onClick={() => {

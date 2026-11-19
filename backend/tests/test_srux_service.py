@@ -1,3 +1,4 @@
+import httpx
 import pytest
 
 import app.services.srux as srux
@@ -65,6 +66,23 @@ def sample_timetable():
     }
 
 
+def mock_httpx_client(monkeypatch, handler):
+    client_class = httpx.Client
+
+    def create_client(**kwargs):
+        return client_class(
+            transport=httpx.MockTransport(handler),
+            **kwargs,
+        )
+
+    monkeypatch.setattr(srux.httpx, "Client", create_client)
+
+
+def test_srux_urls_use_canonical_host():
+    assert srux.SRUX_BASE_URL == "https://srux.in"
+    assert srux.OPTIONS_URL == "https://srux.in/timetable_options.json"
+
+
 def test_fetch_options_returns_validated_degree_year_and_batches(
     monkeypatch, sample_options
 ):
@@ -83,6 +101,28 @@ def test_fetch_options_returns_validated_degree_year_and_batches(
         "25CAIBC00B01",
         "25CAIBC00B02",
     ]
+
+
+def test_fetch_options_requests_catalogue_from_canonical_host(
+    monkeypatch, sample_options
+):
+    requested_urls = []
+
+    def fetch(url):
+        requested_urls.append(url)
+        return sample_options
+
+    monkeypatch.setattr(srux, "_fetch_json", fetch)
+
+    result = srux.fetch_options()
+
+    assert requested_urls == ["https://srux.in/timetable_options.json"]
+    assert len(result) == 2
+    assert sum(
+        len(year["batches"])
+        for degree in result
+        for year in degree["years"]
+    ) == 4
 
 
 def test_fetch_options_rejects_empty_usable_options(monkeypatch):
@@ -163,14 +203,23 @@ def test_validate_selection_rejects_invalid_batch_id():
 def test_fetch_timetable_normalizes_classes_and_skips_free_slots(
     monkeypatch, sample_timetable
 ):
+    requested_urls = []
+
+    def fetch(url):
+        requested_urls.append(url)
+        return sample_timetable
+
     monkeypatch.setattr(
         srux,
         "_fetch_json",
-        lambda url: sample_timetable,
+        fetch,
     )
 
     result = srux.fetch_timetable("25CAIBC00B01")
 
+    assert requested_urls == [
+        "https://srux.in/timetables/25CAIBC00B01.json"
+    ]
     assert result["degree"] == "BCA"
     assert result["academic_year"] == "Second Year"
     assert result["batch_id"] == "25CAIBC00B01"
@@ -200,6 +249,90 @@ def test_fetch_timetable_normalizes_classes_and_skips_free_slots(
     assert tuesday_class["end_time"] == "12:30:00"
     assert tuesday_class["lecturer"] is None
     assert tuesday_class["room"] == "Lab 2"
+
+
+def test_fetch_json_rejects_malformed_json(monkeypatch):
+    mock_httpx_client(
+        monkeypatch,
+        lambda request: httpx.Response(
+            200,
+            content=b'{"not valid"',
+            headers={"content-type": "application/json"},
+        ),
+    )
+
+    with pytest.raises(
+        srux.SruxError,
+        match="temporarily unavailable or returned invalid data",
+    ):
+        srux._fetch_json(srux.OPTIONS_URL)
+
+
+def test_fetch_json_does_not_follow_redirects(monkeypatch):
+    requested_urls = []
+
+    def handler(request):
+        requested_urls.append(str(request.url))
+        return httpx.Response(
+            301,
+            headers={"location": "https://redirect.example/catalog.json"},
+        )
+
+    mock_httpx_client(monkeypatch, handler)
+
+    with pytest.raises(
+        srux.SruxError,
+        match="temporarily unavailable or returned invalid data",
+    ):
+        srux._fetch_json(srux.OPTIONS_URL)
+
+    assert requested_urls == [srux.OPTIONS_URL]
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        lambda request: httpx.Response(503),
+        lambda request: (_ for _ in ()).throw(
+            httpx.ReadTimeout("upstream timed out")
+        ),
+    ],
+    ids=["http-error", "timeout"],
+)
+def test_fetch_json_controls_http_errors_and_timeouts(monkeypatch, handler):
+    mock_httpx_client(monkeypatch, handler)
+
+    with pytest.raises(
+        srux.SruxError,
+        match="temporarily unavailable or returned invalid data",
+    ):
+        srux._fetch_json(srux.OPTIONS_URL)
+
+
+@pytest.mark.parametrize("declared_length", [True, False])
+def test_fetch_json_enforces_response_size_limit(
+    monkeypatch, declared_length
+):
+    headers = (
+        {"content-length": str(srux.MAX_RESPONSE_BYTES + 1)}
+        if declared_length
+        else {}
+    )
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            content=b"x" * (srux.MAX_RESPONSE_BYTES + 1),
+            headers=headers,
+        )
+
+    mock_httpx_client(monkeypatch, handler)
+
+    with pytest.raises(
+        srux.SruxError,
+        match="response is larger than expected",
+    ):
+        srux._fetch_json(srux.OPTIONS_URL)
 
 
 def test_fetch_timetable_rejects_invalid_batch_id():

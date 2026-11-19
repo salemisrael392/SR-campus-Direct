@@ -122,11 +122,11 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
     <div className="flex flex-col w-full space-y-4">
       {/* Top Header & Emergency Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+        <div className="page-heading">
+          <h1 className="page-title">
             Campus Directory &amp; Key Contacts
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="page-description">
             Academic departments, student housing, administrative deans, and emergency services
           </p>
         </div>

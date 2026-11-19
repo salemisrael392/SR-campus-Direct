@@ -226,7 +226,15 @@ export const WayfinderView: React.FC<WayfinderViewProps> = ({
     encodeURIComponent(googleMapsDestination);
 
   return (
-    <div className="flex w-full flex-col space-y-4">
+    <div className="flex w-full flex-col space-y-5">
+      <header className="page-heading">
+        <p className="page-eyebrow">Navigation</p>
+        <h1 className="page-title">Wayfinder</h1>
+        <p className="page-description">
+          Select a starting point and destination to view available campus directions.
+        </p>
+      </header>
+
       <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
         <strong>Prototype Wayfinder.</strong> The route line is illustrative only and does not represent a verified campus path. For outdoor directions, use Google Maps for the university address; block-level markers are not verified.
       </div>

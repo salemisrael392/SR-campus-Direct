@@ -72,7 +72,15 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     );
 
   return (
-    <div className="flex w-full flex-col space-y-4">
+    <div className="flex w-full flex-col space-y-5">
+      <header className="page-heading">
+        <p className="page-eyebrow">Explore</p>
+        <h1 className="page-title">Campus map</h1>
+        <p className="page-description">
+          Browse campus locations and use Google Maps for outdoor directions.
+        </p>
+      </header>
+
       <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
         <strong>Prototype map, not an official campus map.</strong> Block labels and indoor rooms below are examples; their names, positions, and layout have not been verified. Facility descriptions link to official SR University information where available. All map markers are approximate.
       </div>

@@ -18,6 +18,8 @@ import type { ClassSession } from '../types';
 
 interface TimetableViewProps {
   classes: ClassSession[];
+  isDarkTheme: boolean;
+  onToggleTheme: () => void;
   onAddClass: (cls: ClassSession) => Promise<boolean>;
   onUpdateClass: (cls: ClassSession) => Promise<boolean>;
   onRemoveClass: (id: string) => Promise<boolean>;
@@ -84,6 +86,8 @@ const inputClass =
 
 export const TimetableView: React.FC<TimetableViewProps> = ({
   classes,
+  isDarkTheme,
+  onToggleTheme,
   onAddClass,
   onUpdateClass,
   onRemoveClass,
@@ -92,7 +96,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
   onShowToast,
   sruxActive = false,
 }) => {
-  const [isDark, setIsDark] = useState(false);
+  const isDark = isDarkTheme;
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [selectedClass, setSelectedClass] =
     useState<ClassSession | null>(null);
@@ -131,7 +135,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
     ? 'border-slate-800 bg-slate-900'
     : 'border-slate-200 bg-white';
 
-  const muted = isDark ? 'text-slate-400' : 'text-slate-500';
+  const muted = isDark ? 'text-slate-300' : 'text-slate-500';
   const gridBorder = isDark ? 'border-slate-800' : 'border-slate-200';
 
   const button =
@@ -382,7 +386,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setIsDark((current) => !current)}
+            onClick={onToggleTheme}
             className={`${button} ${panel}`}
             aria-label={
               isDark ? 'Switch to light theme' : 'Switch to dark theme'

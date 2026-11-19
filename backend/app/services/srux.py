@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 
 
-SRUX_BASE_URL = "https://www.srux.in"
+SRUX_BASE_URL = "https://srux.in"
 OPTIONS_URL = f"{SRUX_BASE_URL}/timetable_options.json"
 
 REQUEST_TIMEOUT_SECONDS = 8.0
